@@ -54,7 +54,7 @@ Ruled out: Hoopla (SPL and KCLS license only comics, video and music there, not 
 Out of scope: the "Tinder for Books" swipe mode. Do not build it.
 
 ## Deployment recommendation
-Docker on a small VPS (or a home box) behind Cloudflare Tunnel or Tailscale. Mount `data/` as a volume (`data/covers` writable and disposable). Allow outbound HTTPS to the OverDrive API/CDN and openlibrary.org. Cron `cli.py availability --all` nightly and `cli.py refresh --all` weekly (same box, or elsewhere and copy the DB). The `sharp` native module must match the host architecture. Facets need about 30 MB RAM and about 1.5 s for the first build.
+Docker (`Dockerfile`, `docker/entrypoint.sh`, `fly.toml`): volume at `/app/data`; `SEED_KEYS` picks the libraries crawled on first start; the container runs the nightly availability / weekly re-crawl loop itself. Debian 13 base (SQLite >= 3.43 needed). See README "Deploying".
 
 ## Conventions
 After changes, run `npm run build`, restart, and run `npm test`. Keep README.md and this file in sync.

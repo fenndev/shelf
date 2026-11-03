@@ -86,11 +86,21 @@ The bitmask design holds at most 52 libraries.
 
 ## Deploying
 
-Static hosting (GitHub Pages, Netlify static, S3) **will not work**: search runs server-side against a ~1 GB SQLite file via better-sqlite3.
-Mount `data/` (DB) and `data/covers/` (disposable cache) as volumes. Use `@sveltejs/adapter-node` (already configured; output `build/`):
-* **VPS:** copy `build/`, `package.json`, `node_modules` (prod), `pipeline/`, `data/books.db`; run under systemd/pm2 behind Caddy/nginx. Needs ~3 GB disk (1 GB DB + up to 1.5 GB cover cache), ~500 MB RAM + page cache (similarity vectors ~100 MB and facet columns ~30 MB are held in memory; both load in ~2 s at start-up and re-warm after a library update).
-* **Fly.io:** Dockerfile `FROM node:22-slim` + python3, a 3 GB volume mounted at `/data`, `EBOOKS_DB=/data/books.db`, `PORT=3000`, `fly deploy`. Keep 1 machine (SQLite is single-writer).
-* The web server never runs Python. Crawling can run on the same box from cron, or elsewhere and you copy `data/books.db` over.
+One image runs the site and keeps the index fresh (`Dockerfile`, `docker/entrypoint.sh`). Mount a volume at `/app/data`.
+On first start it crawls the first library in `SEED_KEYS` before serving (Tacoma: ~5 min), adds the others in the background
+(the site picks them up live), then runs `availability --all` nightly and `refresh --all` on Sundays (log: `data/maintenance.log`).
+
+```bash
+docker build -t shelf .
+docker run -d -p 3000:3000 -v shelf-data:/app/data -e SEED_KEYS=tacoma,everett,anytime-puyallup shelf   # -> http://localhost:3000
+# SEED_KEYS=all crawls every library in pipeline/libraries.py (hours; KCLS/SPL/Sno-Isle dominate)
+```
+
+**Fly.io** (`fly.toml` included; set a unique `app` name): `fly launch --copy-config --no-deploy`, `fly volumes create shelf_data --size 3`, `fly deploy`.
+1 GB RAM is enough for a few libraries; give it 2 GB and a 5 GB volume for the full Washington set. Keep one machine (SQLite is single-writer).
+
+Notes: static hosting cannot work (search runs server-side against SQLite). The image is Debian 13 based because the FTS index needs
+SQLite >= 3.43 (Debian 12's Python ships 3.40). Outbound HTTPS is needed to thunder.api.overdrive.com, the OverDrive cover CDN and openlibrary.org.
 
 ## Tests
 

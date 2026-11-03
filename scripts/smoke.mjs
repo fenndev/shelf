@@ -97,7 +97,8 @@ try {
   if (ser) {
     x = await get(`/series/${ser}`); ok('series page renders', x.s === 200);
     ok('series list: no near-duplicate edition of #0 (Hobbit / Hobbitus Ille)', !/Hobbitus Ille/.test(x.t));
-    ok('a series with an English edition defaults to English (not the biggest foreign language)', /aria-current|class="chip on"[^>]*>English|>English</.test(x.t));
+    if (/class="chip[^"]*"[^>]*href="[^"]*lang=/.test(x.t)) ok('a series with an English edition defaults to English (not the biggest foreign language)', /aria-current|class="chip on"[^>]*>English|>English</.test(x.t));
+    else skip('series default language', 'only one language in this index');
   } else skip('series page', 'The Hobbit has no series id');
   ok('/series?q=harry renders', (await get('/series?q=harry')).s === 200);
   ok('/series index uses the shared cover fallback (no inline onerror hide)', !/onerror="this\.style/.test((await get('/series')).t));

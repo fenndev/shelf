@@ -1,0 +1,9 @@
+node_modules
+build
+.svelte-kit
+data
+.git
+.venv
+screenshots
+docs
+**/__pycache__

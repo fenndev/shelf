@@ -1,0 +1,188 @@
+// `npm run smoke` — end-to-end smoke test against a RUNNING server (default http://localhost:4173).
+//   BASE=http://host:port            where Shelf is running
+//   SMOKE_ADMIN_TOKEN=…              (only if the server was started with that ADMIN_TOKEN) also exercises the token path
+//   PLAYWRIGHT_MODULE=/path/to/playwright-core   optional: enables the browser checks (cover fallback, combobox ARIA, 375px overflow)
+//   CHROMIUM=/path/to/chrome         optional executable for those checks
+// Needs Node 20+. HTTP checks need nothing else. It never changes the library index: the authorization checks only send
+// requests that are refused or that fail validation.
+import { pathToFileURL } from 'node:url';
+
+const BASE = (process.env.BASE || 'http://localhost:4173').replace(/\/$/, '');
+let pass = 0, failN = 0, skipped = 0;
+const ok = (name, cond, extra = '') => { if (cond) { pass++; console.log(`  ✓ ${name}`); } else { failN++; console.log(`  ✗ ${name} ${extra}`); } };
+const skip = (name, why) => { skipped++; console.log(`  - ${name} (skipped: ${why})`); };
+const get = async (p, init) => { const r = await fetch(BASE + p, init); const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch {} return { r, s: r.status, t, j }; };
+const post = (p, body, headers = {}, raw) => get(p, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: raw ?? JSON.stringify(body) });
+const search = async (qs) => (await get('/api/search?' + new URLSearchParams({ libs: 'all', per: '12', ...qs }))).j;
+const titles = (r) => (r?.items || []).map((i) => i.title);
+
+console.log(`Shelf smoke test against ${BASE}`);
+try {
+  /* ---- pages render */
+  console.log('pages');
+  for (const p of ['/', '/?q=dune', '/series', '/libraries', '/like', '/saved']) { const x = await get(p); ok(`GET ${p} → 200`, x.s === 200, `(${x.s})`); }
+
+  /* ---- search */
+  console.log('search');
+  let r = await search({ q: 'the name of the wind' });
+  ok('title search finds The Name of the Wind first', /name of the wind/i.test(titles(r)[0] || ''), JSON.stringify(titles(r).slice(0, 3)));
+  r = await search({ q: 'brandon sanderson' });
+  ok('author search returns books', r?.total > 20, `total=${r?.total}`);
+  r = await search({ q: 'dune', sort: 'newest' });
+  ok('sort=newest works', r?.items?.length > 0);
+  r = await search({ q: 'history', page: '3' });
+  ok('page 3 of "history" has distinct ids (no duplicate keys)', r?.items?.length > 0 && new Set(r.items.map((i) => i.id)).size === r.items.length);
+  { const x = await get('/?q=history&page=3'); ok('/?q=history&page=3 renders (the old duplicate-{#each}-key crash)', x.s === 200); }
+  r = await search({ q: 'frankenstein', per: '48' });
+  { const k = (r?.items || []).map((i) => i.title.toLowerCase() + '|' + i.lang + '|' + (i.author || '').toLowerCase()); ok('no repeated edition (same title+author+lang) in the first 48 results for "frankenstein"', k.length > 0 && new Set(k).size === k.length); }
+
+  /* ---- typos / ISBN */
+  console.log('typos and ISBN');
+  r = await search({ q: 'hobit' });
+  ok('"hobit" → The Hobbit', titles(r).some((t) => /^the hobbit/i.test(t)), JSON.stringify(titles(r).slice(0, 4)));
+  r = await search({ q: 'educatd' });
+  ok('"educatd" → Educated', titles(r).some((t) => /^educated/i.test(t)), JSON.stringify(titles(r).slice(0, 4)));
+  const goodIsbn = (await search({ q: 'dune frank herbert', lang: 'en' })).items.map((i) => i.isbn).find((i) => /^97[89]\d{10}$/.test(i || ''));
+  r = await search({ q: goodIsbn });
+  ok(`valid ISBN-13 (${goodIsbn}) returns that book`, r?.total >= 1 && /dune/i.test(titles(r)[0] || ''), `total=${r?.total}`);
+  const badIsbn = goodIsbn.slice(0, 12) + ((+goodIsbn[12] + 3) % 10);
+  r = await search({ q: badIsbn });
+  ok(`ISBN-13 with a bad check digit (${badIsbn}) → a hint, not a silent 0`, r?.total > 0 || /check digit|isbn/i.test(r?.note || ''), JSON.stringify(r?.note));
+  r = await search({ q: goodIsbn.slice(0, 11) });
+  ok('ISBN prefix → a hint (or a prefix match), never a silent 0', r?.total > 0 || !!r?.note, JSON.stringify(r?.note));
+  { const s = (await get('/api/suggest?q=gone%20grl')).j; ok('suggest "gone grl" offers Gone Girl', JSON.stringify(s).toLowerCase().includes('gone girl')); }
+
+  /* ---- filters */
+  console.log('filters');
+  const all = await search({ q: 'dune' });
+  const en = await search({ q: 'dune', lang: 'en' });
+  ok('lang=en filter narrows results and keeps only English', en?.total > 0 && en.total <= all.total && en.items.every((i) => i.lang === 'en'));
+  const yr = await search({ q: 'dune', from: '2015' });
+  ok('year filter is accepted', yr?.items != null && yr.total <= all.total);
+  const g = all?.facets?.genres?.[0];
+  if (g) { const f = await search({ q: 'dune', genre: String(g.id) }); ok('genre facet filter narrows', f?.total > 0 && f.total <= all.total); } else skip('genre filter', 'no genre facet');
+  const hasLib = (await get('/api/libraries')).j;
+  ok('GET /api/libraries is open and lists libraries', Array.isArray(hasLib?.libraries) && hasLib.libraries.length > 0);
+
+  /* ---- similar */
+  console.log('similar');
+  const dune = (await search({ q: 'dune', lang: 'en' })).items?.[0];
+  let s = (await get(`/api/similar/${dune.id}?limit=10`)).j;
+  ok('similar for Dune returns 10 items', (s?.items?.length || 0) === 10, `${s?.items?.length}`);
+  ok('similar to Dune includes sci-fi epics (Dune Messiah / Foundation / Hyperion …)', titles(s).concat(titles((await get(`/api/similar/${dune.id}?limit=30`)).j)).some((t) => /dune messiah|foundation|hyperion|ender|left hand/i.test(t)));
+  s = (await get(`/api/similar/${dune.id}?limit=100000`)).j;
+  ok('limit is clamped (≤ 100)', (s?.items?.length || 0) <= 100 && s.items.length > 0);
+  s = (await get(`/api/similar/${dune.id}?limit=abc`)).j;
+  ok('limit=abc falls back to the default', s?.items?.length > 0);
+  ok('similar for an unknown id → 404', (await get('/api/similar/999999999')).s === 404);
+  const hob = (await search({ q: 'the hobbit tolkien', lang: 'en' })).items?.[0];
+  s = (await get(`/api/similar/${hob.id}?limit=20`)).j;
+  ok('similar to The Hobbit has no other-edition/Latin twins ("Hobbitus Ille")', !titles(s).some((t) => /hobbitus/i.test(t)) && !titles(s).some((t) => /^the hobbit\b/i.test(t)), JSON.stringify(titles(s).slice(0, 5)));
+
+  /* ---- /like */
+  console.log('/like');
+  let x = await get('/like?q=' + encodeURIComponent('hobit'));
+  ok('/like?q=hobit seeds The Hobbit (not Obit)', x.s === 200 && /Hobbit/.test(x.t) && !/data-testid="no-match"/.test(x.t));
+  x = await get('/like?q=' + encodeURIComponent('enders game'));
+  ok('/like?q=enders game seeds Ender’s Game', /Ender(’|'|&#39;)s Game/i.test(x.t) && !/data-testid="no-match"/.test(x.t));
+  x = await get('/like?q=' + encodeURIComponent('asdfqwertyzxcv'));
+  ok('/like gibberish → "no confident match" state instead of a random seed', /data-testid="no-match"/.test(x.t) || /data-testid="not-found"/.test(x.t) || /no confident match/i.test(x.t));
+
+  /* ---- author / series */
+  console.log('author and series');
+  const tol = (await get('/api/suggest?q=tolkien')).j;
+  const au = tol?.authors?.[0];
+  if (au) { x = await get(`/author/${au.id}`); ok(`/author/${au.id} lists books`, x.s === 200 && /data-testid="count"/.test(x.t)); } else skip('author page', 'no author suggestion');
+  const ser = hob?.seriesId;
+  if (ser) {
+    x = await get(`/series/${ser}`); ok('series page renders', x.s === 200);
+    ok('a series with an English edition defaults to English (not the biggest foreign language)', /aria-current|class="chip on"[^>]*>English|>English</.test(x.t));
+  } else skip('series page', 'The Hobbit has no series id');
+  ok('/series?q=harry renders', (await get('/series?q=harry')).s === 200);
+  ok('/series index uses the shared cover fallback (no inline onerror hide)', !/onerror="this\.style/.test((await get('/series')).t));
+  ok('unknown author → 404', (await get('/author/999999999')).s === 404);
+  ok('unknown series → 404', (await get('/series/999999999')).s === 404);
+
+  /* ---- covers */
+  console.log('covers');
+  { const c = await fetch(BASE + `/covers/${dune.id}-s.webp`); ok('cover request answers (200 image or 404 → client draws a generated cover)', c.status === 200 || c.status === 404); }
+  ok('cover for a nonexistent id does not 500', (await fetch(BASE + '/covers/999999999-s.webp')).status < 500);
+
+  /* ---- library mutation authorization */
+  console.log('library authorization');
+  const fwd = { 'x-forwarded-for': '203.0.113.9' };           // looks like a request relayed by a proxy / from another host
+  x = await post('/api/libraries', { action: 'held', slug: 'nope', held: true }, fwd);
+  ok('relayed (non-loopback) mutation without a token → 403 needsAuth', x.s === 403 && x.j?.needsAuth === true, `(${x.s})`);
+  x = await get('/api/libraries/find?q=seattle', { headers: fwd });
+  ok('relayed GET find without a token → 403', x.s === 403, `(${x.s})`);
+  x = await post('/api/libraries', { action: 'held', slug: 'nope', held: true }, { origin: 'https://evil.example' });
+  ok('cross-origin mutation → 403', x.s === 403, `(${x.s})`);
+  x = await post('/api/libraries', null, { 'content-type': 'text/plain' }, '{"action":"refresh","slug":"x"}');
+  ok('text/plain (cross-site "simple" request) mutation refused (403/415)', x.s === 403 || x.s === 415, `(${x.s})`);
+  x = await post('/api/libraries', null, {}, '{bad');
+  ok('malformed JSON from loopback → 400 (not 500)', x.s === 400, `(${x.s})`);
+  x = await post('/api/libraries', { action: 'bogus' });
+  ok('unknown action from loopback → 400', x.s === 400, `(${x.s})`);
+  x = await post('/api/libraries', { action: 'add', key: '' });
+  ok('empty library key → 400', x.s === 400, `(${x.s})`);
+  x = await get('/api/admin');
+  ok('GET /api/admin reports canAdmin for loopback', x.j?.canAdmin === true);
+  x = await get('/api/admin', { headers: fwd });
+  ok('GET /api/admin via a relayed request → canAdmin false', x.j?.canAdmin === false);
+  { const pg = await get('/libraries', { headers: fwd }); ok('/libraries is readable when relayed, shows the read-only state', pg.s === 200 && /data-testid="locked"/.test(pg.t)); }
+  const tok = process.env.SMOKE_ADMIN_TOKEN;
+  if (tok) {
+    x = await post('/api/libraries', { action: 'bogus' }, { ...fwd, 'x-admin-token': 'wrong' });
+    ok('wrong token → 403', x.s === 403);
+    x = await post('/api/libraries', { action: 'bogus' }, { ...fwd, 'x-admin-token': tok });
+    ok('correct token passes the gate (then fails validation: 400)', x.s === 400, `(${x.s})`);
+    x = await post('/api/admin', { token: tok }, fwd);
+    const ck = (x.r.headers.get('set-cookie') || '').split(';')[0];
+    ok('unlock form sets an httpOnly session cookie', x.s === 200 && /shelf_admin=/.test(ck) && /httponly/i.test(x.r.headers.get('set-cookie')));
+    x = await post('/api/libraries', { action: 'bogus' }, { ...fwd, cookie: ck });
+    ok('session cookie passes the gate', x.s === 400, `(${x.s})`);
+  } else skip('token path', 'set SMOKE_ADMIN_TOKEN (server must run with the same ADMIN_TOKEN)');
+} catch (e) { failN++; console.log('  ✗ unexpected error:', e.stack || e); }
+
+/* ---- browser checks (optional) */
+console.log('browser');
+let pw = null;
+try { pw = await import(process.env.PLAYWRIGHT_MODULE ? pathToFileURL(process.env.PLAYWRIGHT_MODULE.replace(/\/?$/, '/') + 'index.js').href : 'playwright-core'); } catch {}
+if (!pw) skip('browser checks', 'set PLAYWRIGHT_MODULE=/path/to/playwright-core (and CHROMIUM=/path/to/chrome if needed)');
+else {
+  const { chromium } = pw.default || pw;
+  let browser = null;
+  try { browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, args: ['--no-sandbox'] }); } catch (e) { skip('browser checks', 'no browser: set CHROMIUM=/path/to/chrome (' + e.message.split('\n')[0] + ')'); }
+  if (browser) try {
+    const ctx = await browser.newContext({ viewport: { width: 375, height: 800 } });
+    const page = await ctx.newPage();
+    const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+    for (const p of ['/', '/?q=dune', '/series', '/libraries', '/like?q=dune']) {
+      await page.goto(BASE + p); await page.waitForLoadState('networkidle');
+      const w = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
+      ok(`no horizontal overflow at 375px on ${p}`, w[0] <= w[1], JSON.stringify(w));
+    }
+    // cover fallback: make every cover request fail and check that a generated cover with the title appears
+    await page.route('**/covers/**', (r) => r.abort());
+    await page.goto(BASE + '/series'); await page.waitForLoadState('networkidle');
+    const broken = await page.evaluate(() => [...document.querySelectorAll('img')].filter((i) => i.getBoundingClientRect().width > 0 && getComputedStyle(i).visibility === 'hidden').length);
+    const gen = await page.locator('[data-testid="generated-cover"]').count();
+    ok('with all cover requests failing, /series shows generated covers and no hidden blank <img>', broken === 0 && gen > 0, `hidden=${broken} generated=${gen}`);
+    await page.unroute('**/covers/**');
+    // combobox ARIA
+    await page.setViewportSize({ width: 1200, height: 800 });
+    await page.goto(BASE + '/'); await page.waitForLoadState('networkidle');
+    const box = page.getByRole('combobox').first();
+    await box.fill('hobit'); await page.waitForSelector('[role="listbox"] [role="option"]');
+    const a = await box.evaluate((el) => ({ ctl: el.getAttribute('aria-controls'), exp: el.getAttribute('aria-expanded'), has: !!document.getElementById(el.getAttribute('aria-controls') || '—') }));
+    ok('combobox: aria-controls points at a real listbox, aria-expanded=true', a.has && a.exp === 'true', JSON.stringify(a));
+    await box.press('ArrowDown');
+    const d = await box.evaluate((el) => { const id = el.getAttribute('aria-activedescendant'); const o = id && document.getElementById(id); return { id, role: o?.getAttribute('role'), sel: o?.getAttribute('aria-selected') }; });
+    ok('combobox: ArrowDown sets aria-activedescendant to an option with aria-selected=true', d.role === 'option' && d.sel === 'true', JSON.stringify(d));
+    ok('no uncaught page errors', errs.length === 0, errs.join('; '));
+  } catch (e) { failN++; console.log('  ✗ browser error:', e.message); }
+  await browser?.close();
+}
+
+console.log(`\n${pass} passed, ${failN} failed, ${skipped} skipped`);
+process.exit(failN ? 1 : 0);

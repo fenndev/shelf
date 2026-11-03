@@ -53,7 +53,25 @@ The crawl itself (`../crawl.py`) is the original crawler; it now has a `progress
 ## Adding / refreshing libraries
 
 **UI:** `/libraries` -> type a name ("Sno-Isle", "Multnomah") -> Find -> pick a candidate (each is verified live against Libby with its ebook count) -> Add.
-Progress (crawl -> enrich -> merge) shows in the card and Recent jobs. "One of my libraries" toggles which libraries count as "my library" (shown as "at your library" in results).
+Progress (crawl -> enrich -> merge) shows in the card and Recent jobs. "Treat as your library" toggles which libraries count as "your library" (shown as "at your library" in results).
+
+### Who may change the index (authorization)
+
+The site is read-only for everyone: search, browse, similar-to, covers and `GET /api/libraries` need no login.
+Anything that changes the shared index (add / refresh / remove a library, the "your library" checkbox, and the library lookup/verify endpoints that call out to Libby) is **admin only**:
+
+* A request from **this machine** (loopback socket, `127.0.0.1` / `::1`) is allowed.
+* A request from anywhere else needs the **`ADMIN_TOKEN`** (environment variable on the server), sent as `X-Admin-Token: <token>`, `Authorization: Bearer <token>`, or the `shelf_admin` session cookie that the **Unlock** form on `/libraries` sets (httpOnly, SameSite=Strict, `Secure` on https; 30 days; the cookie holds a hash, not the token; 8 wrong guesses per client per 10 minutes, then 429).
+* With **no `ADMIN_TOKEN` configured, only loopback is accepted** (the default).
+* Mutations must be same-origin `application/json` (a foreign `Origin` header is refused with 403, `text/plain`/form bodies are refused), in addition to SvelteKit's own form CSRF check. Refused requests answer `403 { needsAuth: true }`; malformed JSON answers 400. `/api/libraries/find` and `/verify` are also rate-limited per client.
+* The `/libraries` page shows a read-only state (disabled buttons plus an unlock form, or a "start the server with ADMIN_TOKEN" note) when you are not authorized.
+* **Reverse proxy caveat:** behind nginx/Caddy on the same host the socket address is also loopback. Shelf treats any request carrying `X-Forwarded-For` / `Forwarded` / `X-Real-IP` / `X-Forwarded-Host` as *not* loopback, so make sure your proxy sets one of them (nginx `proxy_set_header X-Forwarded-For $remote_addr;`), and set an `ADMIN_TOKEN` for remote administration. If you expose the port directly, bind `HOST=127.0.0.1` unless you want the site public.
+
+```bash
+ADMIN_TOKEN='a-long-random-string' HOST=0.0.0.0 PORT=4173 node build
+curl -H 'X-Admin-Token: a-long-random-string' -H 'content-type: application/json' \
+     -d '{"action":"refresh","slug":"kcls"}' http://host:4173/api/libraries
+```
 
 **CLI:**
 ```bash
@@ -72,7 +90,7 @@ Limit: bitmask design supports 52 libraries. After the merge the worker runs `de
 * Resolution chain, run **once per book** and persisted in table `cover` (`book_id, src 'od'|'ol'|'none', url, checked, retry_after`): OverDrive CDN URL from the crawl -> Open Library by ISBN (serial, 1.5 s gap, 60 s pause on 429/5xx) -> none (retry after 14 days). Google Books was tried and rate-limits (HTTP 429) immediately, so it is not used.
 * The app serves `/covers/:id-s.webp` (200 px thumbnail) and `/covers/:id.webp` (400 px detail). First request fetches + resizes with sharp and stores a WebP under `data/covers/` (override `COVER_DIR`); later requests are a file read with `Cache-Control: public, max-age=31536000, immutable` and an ETag (304 on revalidation). Nothing is pre-downloaded.
 * The cache is capped by `COVER_CACHE_MB` (default 1536) with LRU eviction by access time (trims to 90%). It is just a cache: deleting `data/covers/` is always safe.
-* Books with no cover return 404 and the client swaps in a generated SVG (title/author on a coloured card) via `onerror`; nothing is stored for those.
+* Books with no cover return 404 and every cover surface (cards, series index, detail, saved, similar) swaps in the same generated SVG (title/author on a coloured card, text colour chosen for WCAG AA contrast) via the shared `Cover.svelte`; nothing is stored for those.
 * Deploy note: the server needs a writable `data/covers` volume and outbound HTTPS to the OverDrive CDN and openlibrary.org.
 
 ## Deploying
@@ -83,6 +101,16 @@ Mount `data/` (DB) and `data/covers/` (disposable cache) as volumes. Use `@svelt
 * **Fly.io:** Dockerfile `FROM node:22-slim` + python3, a 3 GB volume mounted at `/data`, `EBOOKS_DB=/data/books.db`, `PORT=3000`, `fly deploy`. Keep 1 machine (SQLite is single-writer).
 * Read-only mirror (no add-library): ship the DB baked into the image and omit python.
 
+## Tests
+
+```bash
+npm run check    # no extra deps: every .js parses, every .svelte compiles with zero compiler/a11y warnings
+npm run smoke    # end-to-end against a RUNNING server (default http://localhost:4173; BASE=… to change)
+npm test         # both
+```
+`smoke` covers: page renders, title/author/typo search, filters, no duplicate list keys on deep pages, ISBN (valid / bad check digit / prefix), similar (incl. limit clamping, no same-work twins for The Hobbit), `/like` (typo seeds, "no confident match"), author and series pages (default language), cover requests, and the library authorization path (relayed request → 403, cross-origin → 403, text/plain → refused, malformed JSON → 400, token header / unlock cookie when `SMOKE_ADMIN_TOKEN` matches a server started with that `ADMIN_TOKEN`).
+If `playwright-core` is installed (or `PLAYWRIGHT_MODULE=/path/to/playwright-core`, `CHROMIUM=/path/to/chrome`) it also checks 375 px overflow, the generated-cover fallback when every cover request fails, and the combobox ARIA wiring. It does not change the index: library requests are only ones that are refused or fail validation.
+
 ## Layout
 `src/lib/server/` search.js (queries/ranking/facets), libs.js (book detail, live availability, add-library API), db.js · `src/routes/` pages + `api/*` · `pipeline/` Python ETL and worker · `data/` DB + caches.
 
@@ -91,7 +119,7 @@ Detached restart/rebuild of the production server: `setsid nohup ./restart.sh bu
 ## Limitations
 * Availability counts are a snapshot from crawl time; the book page fetches live availability per library.
 * Facet counts are exact for every browse/filter combination (tallied in memory from compact per-book columns, ~30 ms). For free-text queries the match set is capped at 2,500, so counts are exact up to that size and the UI flags "approximate" beyond it.
-* Duplicate editions: merged at import by reserve id -> ISBN-13 -> normalised title+author, and de-duplicated again at query time (author/series pages, similar-to, titleKey). About 2,250 further groups (~2,800 extra rows, 0.7% of works) share title+author+language but can't be told apart from distinct volumes/editions safely (differing subtitles, CJK volume numbers, different series); those still show as two cards in plain search results. A DB-level merge was deliberately not run.
+* Duplicate editions: merged at import by reserve id -> ISBN-13 -> normalised title+author, and de-duplicated again at query time (author/series pages, similar-to, titleKey). Plain text search collapses editions that share title+author+language into the best-ranked one (the count line says how many were merged); about 2,250 further groups (~2,800 extra rows, 0.7% of works) differ in subtitle or volume number and can't be told apart safely, so they still show as separate cards. A DB-level merge was deliberately not run.
 * Hoopla is intentionally not covered: SPL and KCLS license Hoopla only for comics, video and music, not ebooks or audiobooks (those come through OverDrive, already covered). Other non-OverDrive catalogs are not covered either. Only ebooks (no audiobooks) are crawled.
 * DB is ~1.03 GB (was 0.97 GB at hand-over): +105 MB for the 256-d embeddings, +series/author/cover tables and exact-facet columns, minus 42 MB for the dropped precomputed `similar` table and a VACUUM. Largest parts: descriptions ~205 MB, FTS ~210 MB, embeddings ~105 MB, work table ~136 MB. Going well under that means dropping descriptions or the similar-to vectors.
 * A library can hold several editions (reserve ids) of one work; the detail page shows the most borrowable edition per library ("best of N editions").

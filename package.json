@@ -8,7 +8,10 @@
     "build": "vite build",
     "start": "HOST=0.0.0.0 PORT=${PORT:-4173} node build",
     "db:build": "python3 pipeline/build_db.py",
-    "lib:add": "python3 pipeline/cli.py add"
+    "lib:add": "python3 pipeline/cli.py add",
+    "check": "node scripts/check.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "test": "npm run check && npm run smoke"
   },
   "devDependencies": {
     "@sveltejs/adapter-node": "^6.0.1",

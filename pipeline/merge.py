@@ -100,6 +100,8 @@ class EnrichStore:
 def connect(path=DB_PATH):
     conn = sqlite3.connect(path, timeout=60)
     conn.executescript(SCHEMA)
+    if "avail_at" not in {r[1] for r in conn.execute("PRAGMA table_info(library)")}:      # DBs from before the availability refresh
+        conn.execute("ALTER TABLE library ADD COLUMN avail_at TEXT")
     conn.execute("PRAGMA synchronous=NORMAL")
     return conn
 

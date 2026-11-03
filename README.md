@@ -24,18 +24,26 @@ The Python side needs `requests numpy scipy scikit-learn rapidfuzz`: `python3 -m
 The web app only reads the DB. All crawling is done with `pipeline/cli.py` (alias `npm run lib --`), in the foreground, one crawl at a time (file lock):
 
 ```bash
-python3 pipeline/cli.py seed --dry-run   # show which OverDrive library each entry of pipeline/libraries.py resolves to
+python3 pipeline/cli.py seed --dry-run   # verify every key in pipeline/libraries.py against the live API
 python3 pipeline/cli.py seed             # add + crawl every listed library not indexed yet (creates data/books.db if missing)
-python3 pipeline/cli.py refresh --all    # re-crawl everything: new titles + fresh availability snapshot. Run it from cron, e.g. nightly
+python3 pipeline/cli.py availability --all   # copies / holds for known titles via the bulk API. Cron nightly (Tacoma 27k titles: ~1 min)
+python3 pipeline/cli.py refresh --all    # full re-crawl: new + withdrawn titles and availability. Cron weekly (see costs below)
 python3 pipeline/cli.py add "Multnomah County Library"   # or: add --key multcolib
 python3 pipeline/cli.py refresh kcls | remove kcls | list | find "sno isle" | directory
 python3 pipeline/similar.py              # optional full refit of the similar-books vectors (new works get vectors automatically)
 ```
 
-A crawl (`pipeline/crawl.py`) pages through `thunder.api.overdrive.com/v2/libraries/{key}/media?mediaTypes=ebook` (2 req/s; `CRAWL_RPS` to change);
-each item carries that library's copies / available / holds, so the crawl is also the availability snapshot. New works get metadata from
-`/v2/media/bulk` (`enrich.py`), then are merged (`merge.py`: reserve id -> ISBN-13 -> normalised title+author), authors/series linked (`derive.py`)
-and embedded (`similar.py`). A refresh that gets less than 90% of the library's reported total is rejected, so a flaky crawl never wipes a library.
+A crawl (`pipeline/crawl.py`) pages through `thunder.api.overdrive.com/v2/libraries/{key}/media?mediaTypes=ebook` (`CRAWL_RPS`, default 2 req/s);
+each item carries that library's copies / available / holds, so the crawl is also an availability snapshot. The API serves at most
+200 pages of 100 (deeper pages repeat page 200), so bigger queries are split recursively by maturity level, language, BISAC code and
+subject. Estimated requests per full crawl (from walking the split tree): Tacoma (27k ebooks) ~300, KCLS (258k) ~11k, Sno-Isle (329k)
+~14k; SPL (194k) and Pierce County (146k) were measured with an older split order at ~15k / ~9k and should be about half that now.
+That is hours at 2 req/s, hence weekly. `availability` uses
+`/media/availability?titleIds=` (250 ids per request), so even KCLS takes ~1,000 requests.
+New works get metadata from `/v2/media/bulk` (`enrich.py`), then are merged (`merge.py`: reserve id -> ISBN-13 -> normalised title+author;
+Everett's 16,401 ebooks matched 6,517 works already indexed from Tacoma), authors/series linked (`derive.py`) and embedded (`similar.py`;
+the first library fits the model). A refresh that gets less than 90% of the library's reported total is rejected, so a flaky crawl never
+wipes a library; a single page that keeps failing (the API sometimes answers 500) is skipped and counted against that 90%.
 The bitmask design holds at most 52 libraries.
 
 ## Search features
@@ -65,6 +73,8 @@ The bitmask design holds at most 52 libraries.
   (`/api/book/:id/live`, cached 5 min) and its main button is **Borrow in Libby** at one of your libraries with a free copy, else
   **Place a hold** at your library, else any library with a free copy. Each library row links to Libby and the library's OverDrive site.
 * The site is read-only: there are no admin endpoints, logins or tokens. Changing the index is the CLI's job.
+* The web server itself calls out for covers (OverDrive CDN, Open Library) and live availability. Node's built-in `fetch` ignores
+  `HTTPS_PROXY`; if the server must go through a proxy, start it with `NODE_USE_ENV_PROXY=1` (Node 22.21+).
 
 ## Covers
 

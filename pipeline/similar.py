@@ -155,7 +155,8 @@ def main(db=DB_PATH, dim=EMB_DIM):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["--update"]:       # embed only works without a vector (what the worker does after every add/refresh)
-        c = sqlite3.connect(DB_PATH, timeout=120); print("embedded", update_missing(c))
+    import similar as _m                    # run from the importable module so the pickled model refers to similar._ident, not __main__
+    if sys.argv[1:2] == ["--update"]:       # embed only works without a vector (what every add/refresh does)
+        c = sqlite3.connect(DB_PATH, timeout=120); print("embedded", _m.update_missing(c))
     else:
-        main(*(sys.argv[1:2] or [DB_PATH]))
+        _m.main(*(sys.argv[1:2] or [DB_PATH]))

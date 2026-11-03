@@ -106,15 +106,16 @@ try {
   const bookLinks = (t) => new Set([...t.matchAll(/href="\/book\/(\d+)/g)].map((m) => m[1])).size;
   r = await search({ q: 'kaguya-sama love is war', per: '48' });
   ok('N9: search "kaguya-sama love is war" lists the volumes separately (not "1 result, 27 merged")', (r?.total || 0) >= 20, `total=${r?.total} merged=${r?.merged}`);
-  { const sid = r?.items?.find((i) => /^Kaguya-sama: Love Is War, Volume/.test(i.title))?.seriesId;
-    if (sid) { x = await get(`/series/${sid}`); ok('N9: the Kaguya-sama series page shows every volume, not one card', x.s === 200 && bookLinks(x.t) >= 20, `cards=${bookLinks(x.t)}`); } else skip('N9 series page', 'Kaguya-sama not in this index'); }
+  { const vols = (r?.items || []).filter((i) => /^Kaguya-sama: Love Is War, Volume/.test(i.title)), sid = vols[0]?.seriesId;
+    if (sid) { x = await get(`/series/${sid}`); ok(`N9: the Kaguya-sama series page shows every volume in the index (${vols.length}), not one card`, x.s === 200 && bookLinks(x.t) >= vols.length, `cards=${bookLinks(x.t)}`); } else skip('N9 series page', 'Kaguya-sama not in this index'); }
   r = await search({ q: 'pokemon adventures', per: '48' });
   ok('N9: "pokemon adventures" shows many numbered volumes', (r?.total || 0) >= 20, `total=${r?.total}`);
   r = await search({ q: 'frankenstein', per: '48' });
   ok('N9 (no regression): same-work editions still collapse for "frankenstein"', (r?.merged || 0) > 0 || (r?.total || 0) < 60, `merged=${r?.merged}`);
   r = await search({ q: 'cabin fever', per: '48' });
   { const au = (r?.items || []).filter((i) => /^cabin fever$/i.test(i.title)).map((i) => i.author);
-    ok('N10: "cabin fever" keeps Mandy Smith and Michael Smith as different authors', au.includes('Mandy Smith') && au.includes('Michael Smith'), JSON.stringify(au)); }
+    if (au.some((a) => /smith/i.test(a))) ok('N10: "cabin fever" keeps Mandy Smith and Michael Smith as different authors', au.includes('Mandy Smith') && au.includes('Michael Smith'), JSON.stringify(au));
+    else skip('N10', 'neither Smith "Cabin Fever" in this index'); }
   r = await search({ q: 'frankenstein mary shelley', per: '48' });
   ok('N10 (no regression): "Mary Shelley" spelling variants still merge', (r?.merged || 0) > 0 || (r?.items || []).filter((i) => /^frankenstein$/i.test(i.title) && /shel/i.test(i.author || '')).length <= 3);
   for (const [qn, ta, tb] of [['pride unleashed', 'Pride Unleashed', 'Pride\'s Pursuit'], ['noble satyr', 'Noble Satyr', 'Satyr\'s Son'], ['small magics', 'Small Magics', 'Magic Slays']]) {

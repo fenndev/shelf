@@ -3,8 +3,9 @@
 
   cli.py find "sno isle"                  search the Libby directory by name, verify candidates live
   cli.py add "Sno-Isle Libraries" [--pick N]   or   cli.py add --key snoisle
-  cli.py seed [--dry-run]                 add + crawl every library in libraries.py that isn't indexed yet
-  cli.py refresh <slug> | --all           re-crawl (catalogue + availability snapshot); run --all from cron, e.g. nightly
+  cli.py seed [--dry-run]                 add + crawl every library in libraries.py (by key) that isn't indexed yet
+  cli.py availability <slug> | --all      update copies / holds for known titles (fast bulk API); cron it nightly
+  cli.py refresh <slug> | --all           full re-crawl: new and withdrawn titles + availability; cron it weekly
   cli.py remove <slug>
   cli.py list
   cli.py directory                        re-download the Libby library directory (~550 requests)
@@ -15,7 +16,7 @@ import argparse, datetime, fcntl, os, sys, traceback
 from common import DATA
 from merge import connect, ensure_library, Merger
 import libdir
-from crawl import Crawler
+from crawl import Crawler, availability
 
 now = lambda: datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 log = lambda *a: print(*a, flush=True)
@@ -64,7 +65,9 @@ def post_merge(conn):
             if step == "derive":
                 import derive; derive.run(conn, log=log)
             else:
-                import similar; similar.update_missing(conn, log=log)
+                import similar
+                if os.path.exists(similar.MODEL_PATH): similar.update_missing(conn, log=log)
+                else: conn.commit(); similar.main()                # first library: fit the model on everything
             conn.commit()
         except Exception:
             traceback.print_exc()
@@ -81,7 +84,7 @@ def crawl(conn, lid, replace):
             raise RuntimeError(f"only {len(recs)}/{c.total} ebooks crawled; keeping the previous snapshot")
         res = Merger(conn).merge([(lid, r) for r in recs], replace_lib=lid if replace else None, log=log)
         post_merge(conn)
-        conn.execute("UPDATE library SET status='ready', crawled_at=?, note=? WHERE id=?",
+        conn.execute("UPDATE library SET status='ready', crawled_at=?1, avail_at=?1, note=?2 WHERE id=?3",
                      (now(), f"{len(recs)} ebooks; {res['new_works']} new works", lid)); conn.commit()
         log(f"{name}: {len(recs)} ebooks ({res['new_works']} new works, {res['attached']} matched existing)")
     except Exception as e:
@@ -91,6 +94,30 @@ def crawl(conn, lid, replace):
         conn.execute("UPDATE library SET status=?, note=? WHERE id=?", ("ready" if replace else "error", f"crawl failed: {e}"[:300], lid))
         conn.commit()
         return False
+    return True
+
+
+def update_availability(conn, lid):
+    key, name = conn.execute("SELECT key, name FROM library WHERE id=?", (lid,)).fetchone()
+    keys = {}                                                    # title id -> primary keys of its avail rows
+    for bid, rid, tid in conn.execute("SELECT book_id, rid, tid FROM avail WHERE lib_id=? AND tid IS NOT NULL", (lid,)):
+        keys.setdefault(tid, []).append((bid, lid, rid))
+    tids = list(keys)
+    try:
+        got = availability(key, tids, float(os.environ.get("CRAWL_RPS", "2.0")), log=log)
+    except Exception as e:
+        log(f"{name}: {e}"); return False
+    rows = [(1 if it.get("availabilityType") == "always" else 0, it.get("ownedCopies") if it.get("isOwned", True) else 0,
+             it.get("availableCopies") or 0, it.get("holdsCount") or 0, *k) for tid, it in got.items() for k in keys.get(tid, ())]
+    bit = 1 << lid
+    conn.execute("BEGIN")
+    conn.executemany("UPDATE avail SET atype=?, owned=?, avail=?, holds=? WHERE book_id=? AND lib_id=? AND rid=?", rows)
+    conn.execute("""UPDATE book SET avail_mask = (avail_mask & ~?1) | CASE WHEN EXISTS (SELECT 1 FROM avail a WHERE a.book_id=book.id
+                    AND a.lib_id=?2 AND (a.atype=1 OR a.avail>0)) THEN ?1 ELSE 0 END WHERE id IN (SELECT book_id FROM avail WHERE lib_id=?2)""", (bit, lid))
+    conn.execute("INSERT OR REPLACE INTO meta(k,v) VALUES('version', ?)", (str(datetime.datetime.now().timestamp()),))
+    conn.execute("UPDATE library SET avail_at=? WHERE id=?", (now(), lid))
+    conn.execute("COMMIT")
+    log(f"{name}: availability updated for {len(rows)}/{len(tids)} titles")
     return True
 
 
@@ -108,6 +135,7 @@ def main():
     a = sp.add_parser("add"); a.add_argument("name", nargs="?"); a.add_argument("--key"); a.add_argument("--pick", type=int)
     s = sp.add_parser("seed"); s.add_argument("--dry-run", action="store_true")
     r = sp.add_parser("refresh"); r.add_argument("slug", nargs="?"); r.add_argument("--all", action="store_true")
+    v = sp.add_parser("availability"); v.add_argument("slug", nargs="?"); v.add_argument("--all", action="store_true")
     sp.add_parser("remove").add_argument("slug")
     sp.add_parser("list"); sp.add_parser("directory")
     args = ap.parse_args()
@@ -131,15 +159,16 @@ def main():
             failed = []
             for key, name in WASHINGTON:
                 log(f"== {name}")
-                lib = resolve(conn, key, name)
+                lib = resolve(conn, key)
                 if not lib: log("   not found"); failed.append(name); continue
                 if args.dry_run: log(f"   -> {lib['key']}: {lib['name']}"); continue
                 if not add(conn, lib): failed.append(name)
             if failed: sys.exit("failed: " + ", ".join(failed))
-        elif args.cmd == "refresh":
+        elif args.cmd in ("refresh", "availability"):
             rows = conn.execute("SELECT id, slug FROM library" + ("" if args.all else " WHERE slug=?"), () if args.all else (args.slug,)).fetchall()
             if not rows: sys.exit("unknown slug; try `cli.py list`")
-            bad = [slug for lid, slug in rows if not crawl(conn, lid, replace=True)]
+            job = (lambda lid: crawl(conn, lid, replace=True)) if args.cmd == "refresh" else (lambda lid: update_availability(conn, lid))
+            bad = [slug for lid, slug in rows if not job(lid)]
             if bad: sys.exit("failed: " + ", ".join(bad))
         elif args.cmd == "remove":
             row = conn.execute("SELECT id FROM library WHERE slug=?", (args.slug,)).fetchone()

@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS library(
   is_consortium INTEGER DEFAULT 0,
   status TEXT DEFAULT 'ready',      -- ready | queued | crawling | merging | error
   n_titles INTEGER DEFAULT 0,       -- ebooks carried (works)
-  added_at TEXT, crawled_at TEXT, note TEXT);
+  added_at TEXT, crawled_at TEXT, avail_at TEXT, note TEXT);
 CREATE TABLE IF NOT EXISTS book(
   id INTEGER PRIMARY KEY, title TEXT NOT NULL, subtitle TEXT, author TEXT, series TEXT, publisher TEXT,
   pub_date TEXT, lang TEXT, isbn TEXT, maturity TEXT, cov TEXT, rid TEXT, tid TEXT, color TEXT,

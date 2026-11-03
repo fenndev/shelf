@@ -18,9 +18,9 @@ npm run build
 PORT=4173 HOST=0.0.0.0 npm start # http://localhost:4173  (dev: npm run dev -> :5173)
 setsid nohup ./restart.sh build &   # detached rebuild + restart (omit "build" to only restart)
 ```
-Env vars: `EBOOKS_DB` (DB path, default data/books.db), `COVER_CACHE_MB` (disk cover cache cap, default 1536), `CRAWL_RPS` (crawler rate, default 2).
+Env vars: `EBOOKS_DB` (DB path, default data/books.db), `COVER_CACHE_MB` (disk cover cache cap, default 1536), `CRAWL_RPS` (crawler rate, default 2), `NODE_USE_ENV_PROXY=1` if the web server's outbound requests must use `HTTPS_PROXY`.
 
-Crawling: `python3 pipeline/cli.py seed` (add + crawl the list), `refresh --all` (cron), `add`, `remove`, `list`, `find`. See README.
+Crawling: `python3 pipeline/cli.py seed` (add + crawl the list), `availability --all` (nightly cron), `refresh --all` (weekly cron), `add`, `remove`, `list`, `find`. See README.
 
 ## Test
 `npm test` runs `npm run check` (scripts/check.mjs) and `npm run smoke` (scripts/smoke.mjs) against a running server on :4173. Smoke assumes the full catalogue. For the browser checks (375 px overflow, cover fallback, combobox ARIA), set `PLAYWRIGHT_MODULE=/path/to/playwright-core` and `CHROMIUM=/path/to/chrome`. The smoke tests are read-only.
@@ -32,7 +32,7 @@ Crawling: `python3 pipeline/cli.py seed` (add + crawl the list), `refresh --all`
 - **Similarity:** `pipeline/similar.py` builds TF-IDF over descriptions plus weighted subject/BISAC/tag/author/series tokens, reduces it with SVD to 256 dims, and stores int8 vectors in table `embed` (about 105 MB). At query time, `src/lib/server/similar.js` runs a brute-force cosine scan with filters applied inside the scan. It then adds series and author sibling candidates, reranks (RRF fusion plus a popularity prior), and dedupes: no other editions or languages of the same work, at most 3 per author or series. Results are memoised. Each crawl embeds new works via `similar.update_missing`.
 - **Same-work dedupe:** `sameWork` in `src/lib/server/util.js` checks normalised title, series position, volume/issue numbers and subtitle. Author variants merge only when first names agree. On series pages, `sameTitleLoose` drops near-identical twins and omnibus editions. No DB-level merge was run.
 - **Covers:** OverDrive, then Open Library by ISBN (`?default=false`), then a generated SVG. Google Books is excluded because it returns 429s. Lookups run once per book and are stored in table `cover` (src od/ol/none, with a retry-after for negative results). Images are cached lazily as WebP in `data/covers` with LRU eviction capped by COVER_CACHE_MB. The cache is disposable.
-- **Crawl:** `pipeline/cli.py` runs jobs in the foreground under `data/crawl.lock`: `crawl.py` (thunder `/libraries/{key}/media`, per-subject slicing if paging stops short), enrich of new works, incremental merge, `derive` (authors/series), then `similar.update_missing`. A refresh under 90% of the reported total is rejected. The bitmask design allows at most 52 libraries.
+- **Crawl:** `pipeline/cli.py` runs jobs in the foreground under `data/crawl.lock`: `crawl.py` (thunder `/libraries/{key}/media`; the API caps a query at 200 pages × 100, so it splits by maturity → language → BISAC → subject), enrich of new works, incremental merge, `derive` (authors/series), then `similar.update_missing`. A refresh under 90% of the reported total is rejected. The bitmask design allows at most 52 libraries.
 
 ## Data
 - `data/books.db` is about 1.03 GB and is NOT in git. It ships separately as `shelf-data.tar.gz`; extract it with `tar -xzf shelf-data.tar.gz` from the repo root.
@@ -40,7 +40,7 @@ Crawling: `python3 pipeline/cli.py seed` (add + crawl the list), `refresh --all`
 - To rebuild from scratch: `python3 pipeline/cli.py seed` (creates the DB, crawls every library in `libraries.py`).
 
 ## Known issues / next steps (priority order)
-1. **The new crawler (`pipeline/crawl.py`) and `cli.py seed` have not been run against the live API yet** (written without network access). First run: `seed --dry-run`, then crawl one small library and compare its count with Libby. Also confirm the Libby deep-link format in `libbyUrl` (util.js).
+1. **Crawl cost:** big libraries need ~10–15k requests per full crawl (subject/BISAC slices overlap ~2.3×), so `refresh --all` is weekly and `availability --all` nightly. Sno-Isle has two 27k-title slices that only the sort-order fallback reaches; check its coverage line.
 2. **F1:** CJK volume markers (上/中/下, 一…十) and bracketed Roman numerals aren't recognised as volumes. About 52 clusters and 95 hidden volumes, e.g. 天龙八部. Fix in `sameWork`/volume parsing in util.js.
 3. **F3:** series dedupe has no author check, giving 68 cross-author clusters.
 4. **F4:** the first-name rule splits the same person in 8 cases (V. E. / Victoria Schwab, Frances / Fanny Burney…). Loosen the initials and nickname rules.
@@ -54,7 +54,7 @@ Ruled out: Hoopla (SPL and KCLS license only comics, video and music there, not 
 Out of scope: the "Tinder for Books" swipe mode. Do not build it.
 
 ## Deployment recommendation
-Docker on a small VPS (or a home box) behind Cloudflare Tunnel or Tailscale. Mount `data/` as a volume (`data/covers` writable and disposable). Allow outbound HTTPS to the OverDrive API/CDN and openlibrary.org. Run `cli.py refresh --all` nightly from cron (same box, or elsewhere and copy the DB). The `sharp` native module must match the host architecture. Facets need about 30 MB RAM and about 1.5 s for the first build.
+Docker on a small VPS (or a home box) behind Cloudflare Tunnel or Tailscale. Mount `data/` as a volume (`data/covers` writable and disposable). Allow outbound HTTPS to the OverDrive API/CDN and openlibrary.org. Cron `cli.py availability --all` nightly and `cli.py refresh --all` weekly (same box, or elsewhere and copy the DB). The `sharp` native module must match the host architecture. Facets need about 30 MB RAM and about 1.5 s for the first build.
 
 ## Conventions
 After changes, run `npm run build`, restart, and run `npm test`. Keep README.md and this file in sync.

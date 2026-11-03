@@ -22,7 +22,7 @@
     if (i >= 0) s.splice(i, 1); else s.push(slug);
     save(s);
   }
-  const date = (s) => (s ? new Date(s).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : 'not yet');
+  const date = (s) => (s ? new Date(s).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'not yet');
 </script>
 
 <svelte:head><title>Your libraries — Shelf</title></svelte:head>
@@ -47,7 +47,7 @@
           <input type="checkbox" class="h-5 w-5 accent-[var(--stamp)]" checked={l.held} onchange={() => toggle(l.slug)} />
           <span class="min-w-0 flex-1">
             <span class="block truncate font-semibold">{l.name}</span>
-            <span class="block text-xs text-ink2">{nf.format(l.n || 0)} ebooks · catalog updated {date(l.crawledAt)}</span>
+            <span class="block text-xs text-ink2">{nf.format(l.n || 0)} ebooks · availability as of {date(l.availAt)}</span>
           </span>
           {#if l.home}<a class="text-xs text-ink2 underline hover:text-ink" href={l.home} target="_blank" rel="noopener" onclick={(e) => e.stopPropagation()}>Get a card</a>{/if}
         </label>

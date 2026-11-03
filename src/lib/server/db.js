@@ -51,8 +51,9 @@ export const COOKIE = 'shelf_libs';
 
 function baseLibraries() {
   fresh();
-  return memo('libs', () => q(`SELECT id, slug, key, name, site, home, is_consortium AS consortium, n_titles AS n, crawled_at AS crawledAt
-    FROM library ORDER BY n_titles DESC, id`).all().map((l) => ({ ...l, consortium: !!l.consortium, held: false, bit: 2 ** l.id })));
+  return memo('libs', () => q('SELECT * FROM library ORDER BY n_titles DESC, id').all().map((l) => ({
+    id: l.id, slug: l.slug, key: l.key, name: l.name, site: l.site, home: l.home, consortium: !!l.is_consortium, n: l.n_titles,
+    crawledAt: l.crawled_at, availAt: l.avail_at ?? l.crawled_at, held: false, bit: 2 ** l.id })));
 }
 /** Indexed libraries; `held` is true for the ones the current visitor has picked as theirs (never cached across requests). */
 export function libraries() {

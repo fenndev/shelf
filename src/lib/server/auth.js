@@ -65,8 +65,12 @@ function sessionOk(id) {
 export function cookieSecure(event) {
   const origin = process.env.ORIGIN || '';
   if (origin) return origin.startsWith('https:');
-  return !!process.env.PROTOCOL_HEADER && event.url.protocol === 'https:';
+  const ph = (process.env.PROTOCOL_HEADER || '').trim();
+  if (!ph) return false;
+  // adapter-node says https: when the header is configured but missing; only believe the header's own value
+  return (event.request.headers.get(ph) || '').split(',')[0].trim().toLowerCase() === 'https';
 }
+const cookieOpts = (event) => ({ path: '/', httpOnly: true, sameSite: 'strict', secure: cookieSecure(event) });
 
 /* --- failed-token backoff, per client (getClientAddress() honours ADDRESS_HEADER / XFF_DEPTH only when configured,
  *     so behind an unconfigured same-host proxy every user shares one key; hence a short, capped backoff, not a lockout) */
@@ -93,8 +97,17 @@ function presentedToken(event) {
   return h.get('x-admin-token') || bearer || '';
 }
 
-/** { ok:true } when this request may mutate, else { ok:false, status, message }. Counts wrong header/Bearer tokens. */
+/** { ok:true } when this request may mutate, else { ok:false, status, message }. Counts wrong header/Bearer tokens
+ *  (once per request, however many times it is asked). */
+const checked = new WeakMap();
 export function check(event) {
+  const prev = checked.get(event.request);
+  if (prev) return prev;
+  const res = check1(event);
+  checked.set(event.request, res);
+  return res;
+}
+function check1(event) {
   if (isLoopback(event)) return { ok: true };
   const t = TOKEN();
   if (!t) return { ok: false, status: 403, message: 'Library changes are only accepted from the machine running Shelf (open Shelf at http://localhost, or set ADMIN_TOKEN to allow remote changes).' };
@@ -146,13 +159,15 @@ export function unlock(event, token) {
   if (w) return tooMany(w);
   if (!token || !same(token, t)) { fail(event); const w2 = waiting(event); return w2 ? tooMany(w2) : { ok: false, status: 403, message: 'Wrong token.' }; }
   ok(clientKey(event));
-  event.cookies.set(COOKIE, newSession(), { path: '/', httpOnly: true, sameSite: 'strict', secure: cookieSecure(event), maxAge: SESSION_MS / 1000 });
+  checked.delete(event.request);
+  event.cookies.set(COOKIE, newSession(), { ...cookieOpts(event), maxAge: SESSION_MS / 1000 });
   return { ok: true };
 }
 export function lock(event) {
   const id = event.cookies.get(COOKIE);
   if (id) sessions.delete(sid(id));
-  event.cookies.delete(COOKIE, { path: '/' });
+  checked.delete(event.request);
+  event.cookies.delete(COOKIE, cookieOpts(event));   // same attributes (incl. Secure) as when it was set, or a browser may ignore the deletion
 }
 
 /* --- tiny per-client rate limit for the endpoints that call out to Libby */

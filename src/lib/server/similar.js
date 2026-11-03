@@ -12,7 +12,7 @@
  * data_version, which changes constantly while the crawler writes.
  */
 import { q, db, libraries, memo } from './db.js';
-import { titleKey } from './util.js';
+import { titleKey, nearTwin, tw } from './util.js';
 
 const D = 256;
 const TWO32 = 2 ** 32;
@@ -126,27 +126,6 @@ function isGenericSeries(seriesId, name) {
     return r.n >= 3 && GENERIC_NAME.test(name || '') && r.a >= 2;
   });
 }
-/** another edition of the seed under a slightly different title (Hobbit / Hobbitus Ille): a >=5-letter title word within 2 edits of one of
- *  the seed's words, sharing its first 4 letters, while not being the same word */
-function nearTwin(seedWords, title) {
-  for (const w of title) for (const t of seedWords) {
-    if (w === t || w.length < 5 || t.length < 5 || w.slice(0, 4) !== t.slice(0, 4)) continue;
-    if (Math.abs(w.length - t.length) <= 3 && (w.startsWith(t) || t.startsWith(w) || editLe2(w, t))) return true;
-  }
-  return false;
-}
-function editLe2(a, b) {
-  if (Math.abs(a.length - b.length) > 2) return false;
-  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
-  for (let i = 1; i <= a.length; i++) {
-    const cur = [i]; let m = i;
-    for (let j = 1; j <= b.length; j++) { const v = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); cur.push(v); if (v < m) m = v; }
-    if (m > 2) return false; prev = cur;
-  }
-  return prev[b.length] <= 2;
-}
-const tw = (t) => (t || '').toLowerCase().replace(/['’]/g, '').split(/[^\p{L}\p{N}]+/u).filter((x) => x.length > 1);
-
 /**
  * @param id    seed book id
  * @param filt  parsed filters (parseFilters)

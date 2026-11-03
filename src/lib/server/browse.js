@@ -2,7 +2,7 @@
  *  (same normalised title + language = one entry; the representative is the one in most libraries, then most popular). */
 import { db, q, fresh, memo, libraries } from './db.js';
 import { COLS, card, parseFilters, filterSql, ID_LIST } from './search.js';
-import { titleKey } from './util.js';
+import { titleKey, nearTwin, tw } from './util.js';
 
 const PAGE = 48;
 
@@ -19,6 +19,21 @@ function dedupe(rows) {
     }
   }
   return [...best.values()].map((e) => ({ ...e.r, _eds: e.n }));
+}
+
+/** Same title (normalised) by the same author in several languages ("Dune" x3) -> one entry, in English when there is one, else the one
+ *  in most libraries; the other languages ride along as _langs for a "+N languages" note. */
+function foldLanguages(items) {
+  const groups = new Map();
+  for (const r of items) { const k = titleKey(r.title); const g = groups.get(k); if (g && k.length > 3) g.push(r); else groups.set(k + (g ? '#' + r.id : ''), [r]); }
+  const out = [];
+  for (const g of groups.values()) {
+    if (g.length === 1) { out.push(g[0]); continue; }
+    g.sort((a, b) => (b.lang === 'en') - (a.lang === 'en') || b.n_libs - a.n_libs || b.pop - a.pop);
+    const [rep, ...rest] = g;
+    out.push({ ...rep, _eds: g.reduce((n, x) => n + x._eds, 0), _langs: [...new Set(rest.map((x) => x.lang).filter((l) => l && l !== rep.lang))] });
+  }
+  return out;
 }
 
 const SORT = {
@@ -42,7 +57,7 @@ export function authorBooks(id, sp) {
   let rows = sel(role, fs.where, fs.params);
   let all = sel(role, '', []);
   if (!all.length) { role = ''; rows = sel('', fs.where, fs.params); all = sel('', '', []); }   // illustrator / translator / editor only
-  const items = dedupe(rows), allItems = dedupe(all);
+  const items = f.lang.length ? dedupe(rows) : foldLanguages(dedupe(rows)), allItems = foldLanguages(dedupe(all));
   const sort = SORT[f.sort] ? f.sort : 'popular';
   items.sort(SORT[sort]);
   const seriesN = new Map();
@@ -53,7 +68,7 @@ export function authorBooks(id, sp) {
     author: a, sort, scope: f.scope, slugs: f.slugs, page, pages: Math.max(1, Math.ceil(items.length / PAGE)), per: PAGE,
     total: items.length, totalAll: allItems.length, rawTotal: rows.length, merged: rows.length - items.length,
     series: series.filter((s) => s.name),
-    items: items.slice((page - 1) * PAGE, page * PAGE).map((r) => ({ ...card(r), editions: r._eds })),
+    items: items.slice((page - 1) * PAGE, page * PAGE).map((r) => ({ ...card(r), editions: r._eds, alsoLangs: r._langs?.length ? r._langs : undefined })),
     ms: performance.now() - t0
   };
 }
@@ -83,6 +98,14 @@ export function seriesBooks(id, sp) {
     const twin = r.series_pos != null && keep.find((x) => x.series_pos === r.series_pos && (x.author || '') === (r.author || '') && (titleKey(x.title).includes(k) || k.includes(titleKey(x.title))));
     if (twin) twin._eds += r._eds; else keep.push(r);
   }
+  // the same book under a slightly different title (Hobbit / Hobbitus Ille): same position, same first author, near-identical title words
+  for (let i = keep.length - 1; i > 0; i--) {
+    const r = keep[i], twin = keep.slice(0, i).find((x) => x.series_pos === r.series_pos && x.series_pos != null && x.author_id === r.author_id && nearTwin(tw(x.title), tw(r.title)));
+    if (twin) { twin._eds += r._eds; keep.splice(i, 1); }
+  }
+  // an omnibus (titled like the series itself) sharing a volume number with a real volume is listed unnumbered, after the volumes
+  const sk = titleKey(s.name || '');
+  for (const r of keep) if (sk && titleKey(r.title) === sk && keep.some((x) => x !== r && x.series_pos === r.series_pos && titleKey(x.title) !== sk)) r.series_pos = null;
   keep.sort((a, b) => (a.series_pos ?? 1e9) - (b.series_pos ?? 1e9) || (a.pub_date || '9').localeCompare(b.pub_date || '9') || b.pop - a.pop);
   const authors = new Map();
   for (const r of keep) if (r.author_id) authors.set(r.author_id, { id: r.author_id, name: r.author, n: (authors.get(r.author_id)?.n || 0) + 1 });

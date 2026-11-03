@@ -63,3 +63,36 @@ export function titleKey(t) {
   s = s.replace(/\b(a|an) (novel|memoir|story|thriller|mystery|romance)\b/g, ' ').replace(/\bunabridged\b/g, ' ');
   return (s.match(WORD) || []).join(' ').replace(/^(the|a|an) /, '');
 }
+
+/** another edition of the seed under a slightly different title (Hobbit / Hobbitus Ille): a >=5-letter title word within 2 edits of one of
+ *  the seed's words, sharing its first 4 letters, while not being the same word */
+export function nearTwin(seedWords, title) {
+  for (const w of title) for (const t of seedWords) {
+    if (w === t || w.length < 5 || t.length < 5 || w.slice(0, 4) !== t.slice(0, 4)) continue;
+    if (Math.abs(w.length - t.length) <= 3 && (w.startsWith(t) || t.startsWith(w) || editLe2(w, t))) return true;
+  }
+  return false;
+}
+function editLe2(a, b) {
+  if (Math.abs(a.length - b.length) > 2) return false;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i]; let m = i;
+    for (let j = 1; j <= b.length; j++) { const v = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); cur.push(v); if (v < m) m = v; }
+    if (m > 2) return false; prev = cur;
+  }
+  return prev[b.length] <= 2;
+}
+export const tw = (t) => (t || '').toLowerCase().replace(/['’]/g, '').split(/[^\p{L}\p{N}]+/u).filter((x) => x.length > 1);
+
+
+/** "Mary W. Shelley" ~ "Mary Shelly": same first initial and surnames within one typo (surnames of 5+ letters). */
+export function sameAuthorish(a, b) {
+  a = (a || '').toLowerCase().trim(); b = (b || '').toLowerCase().trim();
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const pa = fold(a).replace(/[^a-z ]+/g, ' ').split(/\s+/).filter(Boolean), pb = fold(b).replace(/[^a-z ]+/g, ' ').split(/\s+/).filter(Boolean);
+  if (pa.length < 2 || pb.length < 2 || pa[0][0] !== pb[0][0]) return false;
+  const sa = pa[pa.length - 1], sb = pb[pb.length - 1];
+  return sa.length >= 5 && sb.length >= 5 && dl(sa, sb, 1) <= 1;
+}

@@ -37,6 +37,7 @@
     {#if why}<p class="mt-0.5 truncate text-[11px] italic text-stamp">{why}</p>{/if}
     <div class="mt-1.5 flex flex-wrap items-center gap-1">
       {#if book.lang && book.lang !== 'en'}<span class="rounded bg-rule px-1.5 py-px text-[10px] font-semibold leading-4 text-ink" title="Language: {langLabel(book.lang)}">{langLabel(book.lang)}</span>{/if}
+      {#if book.alsoLangs?.length}<span class="rounded bg-rule px-1.5 py-px text-[10px] font-semibold leading-4 text-ink" title="Also in {book.alsoLangs.map(langLabel).join(', ')}">+{book.alsoLangs.length} {book.alsoLangs.length === 1 ? 'language' : 'languages'}</span>{/if}
       {#each chips.slice(0, 4) as c (c.l.id)}
         <span title="{c.l.name}: {c.avail ? 'available now' : 'waitlist'}"
           class="inline-flex items-center gap-1 rounded border px-1.5 py-px text-[10px] font-medium leading-4 {c.l.held ? 'border-ok/40 bg-ok/10' : 'border-rule'} {c.avail ? 'text-ok' : 'text-ink2'}">

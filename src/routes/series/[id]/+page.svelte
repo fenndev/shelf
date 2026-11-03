@@ -12,7 +12,7 @@
 
 <svelte:head><title>{r.series.name} — Series — Shelf</title></svelte:head>
 
-<nav aria-label="Breadcrumb" class="mb-4 text-sm text-ink2"><a href="/series" class="hover:text-ink">← All series</a></nav>
+<nav aria-label="Breadcrumb" class="mb-4 text-sm text-ink2"><a href="/series" class="inline-block py-1 hover:text-ink">← All series</a></nav>
 
 <header class="mb-5">
   <p class="text-xs font-semibold uppercase tracking-[.14em] text-stamp">Series</p>

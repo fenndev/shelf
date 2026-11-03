@@ -12,7 +12,7 @@
 
 <svelte:head><title>Books by {r.author.name} — Shelf</title></svelte:head>
 
-<nav aria-label="Breadcrumb" class="mb-4 text-sm text-ink2"><a href="/" class="hover:text-ink">← Search</a></nav>
+<nav aria-label="Breadcrumb" class="mb-4 text-sm text-ink2"><a href="/" class="inline-block py-1 hover:text-ink">← Search</a></nav>
 
 <header class="mb-5">
   <p class="text-xs font-semibold uppercase tracking-[.14em] text-stamp">Books by this author</p>

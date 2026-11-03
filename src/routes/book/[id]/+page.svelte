@@ -30,7 +30,7 @@
 
 <svelte:head><title>{b.title} — Shelf</title><meta name="description" content={b.description.slice(0, 160)} /></svelte:head>
 
-<nav aria-label="Breadcrumb" class="mb-4 text-sm text-ink2"><a href="/" class="hover:text-ink" onclick={(e) => { if (history.length > 1) { e.preventDefault(); history.back(); } }}>← Back to search</a></nav>
+<nav aria-label="Breadcrumb" class="mb-4 text-sm text-ink2"><a href="/" class="inline-block py-1 hover:text-ink" onclick={(e) => { if (history.length > 1) { e.preventDefault(); history.back(); } }}>← Back to search</a></nav>
 
 <article class="grid gap-8 md:grid-cols-[260px_1fr] lg:grid-cols-[300px_1fr]" itemscope itemtype="https://schema.org/Book">
   <div class="mx-auto w-48 md:sticky md:top-20 md:w-full md:self-start">

@@ -45,7 +45,7 @@ body { font-family: var(--font-sans); min-height: 100dvh; -webkit-font-smoothing
 .btn.ghost { background: transparent; color: var(--ink); border-color: var(--rule); }
 .btn.ghost:hover { border-color: var(--ink); opacity: 1; }
 .btn.stamp { background: var(--stamp); border-color: var(--stamp); color: #fff; }
-.chip { display: inline-flex; align-items: center; gap: .3rem; border: 1px solid var(--rule); border-radius: 999px; padding: .15rem .65rem;
+.chip { display: inline-flex; align-items: center; gap: .3rem; border: 1px solid var(--rule); border-radius: 999px; padding: .2rem .65rem; min-height: 1.5rem;
   font-size: .78rem; background: var(--card); color: var(--ink); cursor: pointer; transition: border-color .15s, background .15s; white-space: nowrap; }
 .chip:hover { border-color: var(--ink); }
 .chip.on { background: var(--ink); color: var(--paper); border-color: var(--ink); }

@@ -174,7 +174,7 @@ class Merger:
             if b: matched[b].append((lib, r))
             else: unmatched.append((lib, r))
         log(f"merge: {len(recs)} records -> {len(matched)} existing works, {len(unmatched)} unmatched records")
-        groups = load_groups(None, recs=unmatched) if unmatched else {}
+        groups = load_groups(unmatched) if unmatched else {}
         log(f"merge: {len(groups)} new works")
         # enrichment for new works (representative edition first, alternates as fallback)
         reps = {}

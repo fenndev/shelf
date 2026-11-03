@@ -382,7 +382,7 @@ function packFacets({ lang, libN, fmtN, genres, tags, approx, f }) {
     tags,
     languages: [...lang].sort((a, b) => b[1] - a[1]).slice(0, 14).map(([code, n]) => ({ code, name: langName(code), n })),
     formats: formats().filter((x) => fmtN.get(x.code)).map((x) => ({ code: x.code, name: fmtName(x), n: fmtN.get(x.code) })).sort((a, b) => b.n - a.n),
-    libraries: libs.map((l) => ({ slug: l.slug, name: l.name, held: l.held, n: libN.get(l.id) || 0 }))
+    libraries: libs.map((l) => ({ slug: l.slug, name: l.name, n: libN.get(l.id) || 0 }))
   };
 }
 function globalFacets() {

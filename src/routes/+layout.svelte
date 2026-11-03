@@ -9,7 +9,7 @@
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     localStorage.setItem('theme', dark ? 'dark' : 'light');
   }
-  const nav = [['/', 'Search'], ['/like', 'Find more like it'], ['/series', 'Series'], ['/saved', 'Saved'], ['/libraries', 'Libraries']];
+  const nav = [['/', 'Search'], ['/like', 'Find more like it'], ['/series', 'Series'], ['/saved', 'Saved'], ['/libraries', 'My libraries']];
 </script>
 
 <svelte:head><title>Shelf — ebook search at your library</title></svelte:head>
@@ -37,5 +37,5 @@
 <main class="mx-auto max-w-[1400px] px-4 pb-24 pt-5">{@render children()}</main>
 
 <footer class="border-t border-rule py-6 text-center text-xs text-ink2">
-  Data from public OverDrive / Libby catalogs. Availability is a crawl snapshot — open a book for live status.
+  Data from public OverDrive / Libby catalogs. Availability in lists is from the last catalog update; open a book for live status and to borrow it in Libby.
 </footer>

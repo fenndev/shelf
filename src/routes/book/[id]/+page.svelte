@@ -17,7 +17,9 @@
   function toggleFav() { const a = favs.get(); const i = a.indexOf(b.id); if (i >= 0) a.splice(i, 1); else a.unshift(b.id); favs.set(a); fav = !fav; }
   const long = $derived(b.description.length > 700);
   const rows = $derived(b.availability.map((a) => ({ ...a, l: live[a.rid] })));
-  const primary = $derived(rows.find((r) => r.held) || rows[0]);
+  const canBorrow = (r) => { const v = r.l && !r.l.error ? r.l : r; return v.always || v.available > 0; };
+  // best place to borrow: one of your libraries with a copy free now, else your library, else any library that has a copy free
+  const primary = $derived(rows.find((r) => r.held && canBorrow(r)) || rows.find((r) => r.held) || rows.find(canBorrow) || rows[0]);
   const tagTypes = { audience: 'Audience', bisac: 'Category', series: 'Series', publisher: 'Publisher', language: 'Language' };
   function status(r) {
     const v = r.l && !r.l.error ? r.l : null;
@@ -36,7 +38,7 @@
   <div class="mx-auto w-48 md:sticky md:top-20 md:w-full md:self-start">
     <Cover book={{ ...b, cover: b.cover || b.coverSmall }} size="big" eager />
     <div class="mt-4 flex flex-col gap-2">
-      {#if primary}<a class="btn stamp justify-center" href={primary.libby} target="_blank" rel="noopener">Open in Libby · {shortName(primary.libName)}</a>{/if}
+      {#if primary}<a class="btn stamp justify-center" href={primary.libby} target="_blank" rel="noopener">{canBorrow(primary) ? 'Borrow' : 'Place a hold'} in Libby · {shortName(primary.libName)}</a>{/if}
       <button class="btn ghost justify-center" onclick={toggleFav} aria-pressed={fav}>{fav ? '♥ Saved' : '♡ Save for later'}</button>
     </div>
   </div>
@@ -84,7 +86,7 @@
           <div class="text-sm {s.c}">{s.t}</div>
           {#if r.formats.length}<div class="text-xs text-ink2">{r.formats.join(' · ')}{#if r.editions > 1}{' '}· best of {r.editions} editions{/if}</div>{/if}
           <div class="mt-auto flex gap-2 pt-1">
-            <a class="btn !py-1 !text-xs" href={r.libby} target="_blank" rel="noopener">Libby</a>
+            <a class="btn !py-1 !text-xs" href={r.libby} target="_blank" rel="noopener">{canBorrow(r) ? 'Borrow' : 'Hold'} in Libby</a>
             <a class="btn ghost !py-1 !text-xs" href={r.overdrive} target="_blank" rel="noopener">OverDrive site</a>
           </div>
         </li>

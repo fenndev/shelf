@@ -3,9 +3,9 @@
 edition per work, using OverDrive's public bulk-title endpoint (same unauthenticated 'thunder' API the crawler uses):
     GET https://thunder.api.overdrive.com/v2/media/bulk?titleIds=1,2,3,...   (<=200 ids per request)
 The earlier crawl kept only list fields, so this fills in what the search site needs. Metadata is global per title,
-so each work is fetched ONCE (not once per library). Resumable: appends to data/enrich/enrich.jsonl.
+so each work is fetched ONCE (not once per library). Called by merge.py for new works; appends to data/enrich/enrich.jsonl.
 """
-import argparse, json, os, sys, time, datetime
+import json, os, time, datetime
 import requests
 from common import *
 
@@ -68,7 +68,6 @@ def rep_title_ids(groups):
         by = {}
         for lib, r in members:
             by.setdefault(r["reserve_id"], []).append(r)
-        best = max(by.values(), key=lambda rs: (len({id(x) for x in rs}), bool(rs[0].get("isbns")), rs[0].get("owned_copies") or 0))
         out[root] = [rs[0]["title_id"] for rs in sorted(by.values(), key=lambda rs: (-len(rs), -bool(rs[0].get("isbns"))))]
     return out
 
@@ -100,26 +99,3 @@ def enrich_ids(tids, rps=2.5, batch=200, out_path=ENRICH_PATH, progress=None):
             log(f"enrich {min(i+batch,len(todo))}/{len(todo)}  {n} records  {el:.0f}s")
     out.close()
     return n
-
-
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--libs", default="tpl,pcls,kcls,spl,puyallup")
-    ap.add_argument("--rps", type=float, default=2.5)
-    ap.add_argument("--retry-missing", action="store_true", help="try alternate editions for works with no metadata")
-    a = ap.parse_args()
-    log("grouping raw records ...")
-    groups = load_groups(a.libs.split(","))
-    reps = rep_title_ids(groups)
-    log(f"{len(groups)} works; fetching metadata for {len(reps)} representative editions")
-    enrich_ids([v[0] for v in reps.values()], rps=a.rps)
-    if a.retry_missing:
-        have = set(json.loads(l)["t"] for l in open(ENRICH_PATH))
-        alt = [v[1] for v in reps.values() if v[0] not in have and len(v) > 1]
-        log(f"{len(alt)} works missing; trying alternate editions")
-        enrich_ids(alt, rps=a.rps)
-    log("done")
-
-
-if __name__ == "__main__":
-    main()

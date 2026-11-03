@@ -1,6 +1,5 @@
-import { libraryStatus } from '#lib/server/libs.js';
-import { canAdmin, tokenConfigured, COOKIE } from '#lib/server/auth.js';
-export function load(event) {
-  event.setHeaders({ 'cache-control': 'no-store' });
-  return { ...libraryStatus(), canAdmin: canAdmin(event), hasSession: !!event.cookies.get(COOKIE) && canAdmin(event), tokenConfigured: tokenConfigured() };
+import { libraries } from '#lib/server/db.js';
+export function load({ setHeaders }) {
+  setHeaders({ 'cache-control': 'no-store' });
+  return { libs: libraries().map(({ slug, name, n, crawledAt, held, home }) => ({ slug, name, n, crawledAt, held, home })) };
 }

@@ -1,12 +1,9 @@
 // `npm run smoke` — end-to-end smoke test against a RUNNING server (default http://localhost:4173).
 //   BASE=http://host:port            where Shelf is running
-//   SMOKE_ADMIN_TOKEN=…              (only if the server was started with that ADMIN_TOKEN) also exercises the token path
 //   PLAYWRIGHT_MODULE=/path/to/playwright-core   optional: enables the browser checks (cover fallback, combobox ARIA, 375px overflow)
 //   CHROMIUM=/path/to/chrome         optional executable for those checks
-// Needs Node 20+. HTTP checks need nothing else. It never changes the library index: the authorization checks only send
-// requests that are refused or that fail validation.
+// Needs Node 20+. HTTP checks need nothing else. Read-only: the site has no way to change the library index.
 import { pathToFileURL } from 'node:url';
-import http from 'node:http';
 
 const BASE = (process.env.BASE || 'http://localhost:4173').replace(/\/$/, '');
 let pass = 0, failN = 0, skipped = 0;
@@ -15,12 +12,6 @@ const skip = (name, why) => { skipped++; console.log(`  - ${name} (skipped: ${wh
 const get = async (p, init) => { const r = await fetch(BASE + p, init); const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch {} return { r, s: r.status, t, j }; };
 const post = (p, body, headers = {}, raw) => get(p, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: raw ?? JSON.stringify(body) });
 const search = async (qs) => (await get('/api/search?' + new URLSearchParams({ libs: 'all', per: '12', ...qs }))).j;
-/** raw request so the Host header can be forged (fetch forbids it): DNS-rebinding check */
-const rawPost = (p, headers, body) => new Promise((res, rej) => {
-  const u = new URL(BASE);
-  const q = http.request({ host: u.hostname, port: u.port || 80, path: p, method: 'POST', headers: { 'content-type': 'application/json', ...headers } }, (r) => { let t = ''; r.on('data', (c) => (t += c)); r.on('end', () => res({ s: r.statusCode, t })); });
-  q.on('error', rej); q.end(body);
-});
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const titles = (r) => (r?.items || []).map((i) => i.title);
 
@@ -70,7 +61,7 @@ try {
   const g = all?.facets?.genres?.[0];
   if (g) { const f = await search({ q: 'dune', genre: String(g.id) }); ok('genre facet filter narrows', f?.total > 0 && f.total <= all.total); } else skip('genre filter', 'no genre facet');
   const hasLib = (await get('/api/libraries')).j;
-  ok('GET /api/libraries is open and lists libraries', Array.isArray(hasLib?.libraries) && hasLib.libraries.length > 0);
+  ok('GET /api/libraries is open and lists libraries', Array.isArray(hasLib) && hasLib.length > 0);
 
   /* ---- similar */
   console.log('similar');
@@ -142,71 +133,18 @@ try {
   { const c = await fetch(BASE + `/covers/${dune.id}-s.webp`); ok('cover request answers (200 image or 404 → client draws a generated cover)', c.status === 200 || c.status === 404); }
   ok('cover for a nonexistent id does not 500', (await fetch(BASE + '/covers/999999999-s.webp')).status < 500);
 
-  /* ---- library mutation authorization */
-  console.log('library authorization');
-  const fwd = { 'x-forwarded-for': '203.0.113.9' };           // looks like a request relayed by a proxy / from another host
-  x = await post('/api/libraries', { action: 'held', slug: 'nope', held: true }, fwd);
-  ok('relayed (non-loopback) mutation without a token → 403 needsAuth', x.s === 403 && x.j?.needsAuth === true, `(${x.s})`);
-  x = await get('/api/libraries/find?q=seattle', { headers: fwd });
-  ok('relayed GET find without a token → 403', x.s === 403, `(${x.s})`);
-  x = await post('/api/libraries', { action: 'held', slug: 'nope', held: true }, { origin: 'https://evil.example' });
-  ok('cross-origin mutation → 403', x.s === 403, `(${x.s})`);
-  x = await post('/api/libraries', null, { 'content-type': 'text/plain' }, '{"action":"refresh","slug":"x"}');
-  ok('text/plain (cross-site "simple" request) mutation refused (403/415)', x.s === 403 || x.s === 415, `(${x.s})`);
-  x = await post('/api/libraries', null, {}, '{bad');
-  ok('malformed JSON from loopback → 400 (not 500)', x.s === 400, `(${x.s})`);
-  x = await post('/api/libraries', { action: 'bogus' });
-  ok('unknown action from loopback → 400', x.s === 400, `(${x.s})`);
-  x = await post('/api/libraries', { action: 'add', key: '' });
-  ok('empty library key → 400', x.s === 400, `(${x.s})`);
-  x = await get('/api/admin');
-  ok('GET /api/admin reports canAdmin for loopback', x.j?.canAdmin === true);
-  x = await get('/api/admin', { headers: fwd });
-  ok('GET /api/admin via a relayed request → canAdmin false', x.j?.canAdmin === false);
-  { const pg = await get('/libraries', { headers: fwd }); ok('/libraries is readable when relayed, shows the read-only state', pg.s === 200 && /data-testid="locked"/.test(pg.t)); }
-  { const u = new URL(BASE);
-    if (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname) && u.protocol === 'http:') {
-      const r = await rawPost('/api/libraries', { host: 'evil.example:' + (u.port || 80), origin: 'http://evil.example:' + (u.port || 80) }, '{"action":"bogus"}');
-      ok('loopback socket + forged Host (DNS rebinding) → 403, not trusted as loopback', r.s === 403, `(${r.s})`);
-    } else skip('DNS-rebinding check', 'BASE is not plain-http loopback');
-  }
-  const tok = process.env.SMOKE_ADMIN_TOKEN;
-  if (tok) {
-    x = await post('/api/libraries', { action: 'bogus' }, { ...fwd, 'x-admin-token': 'wrong' });
-    ok('wrong token → 403', x.s === 403);
-    x = await post('/api/libraries', { action: 'bogus' }, { ...fwd, 'x-admin-token': tok });
-    ok('correct token passes the gate (then fails validation: 400)', x.s === 400, `(${x.s})`);
-    x = await post('/api/libraries', { action: 'bogus' }, { ...fwd, authorization: 'Bearer ' + tok });
-    ok('Bearer token passes the gate', x.s === 400, `(${x.s})`);
-    x = await post('/api/admin', { token: tok }, fwd);
-    const sc = x.r.headers.get('set-cookie') || '', ck = sc.split(';')[0];
-    ok('unlock form sets an httpOnly session cookie', x.s === 200 && /shelf_admin=/.test(ck) && /httponly/i.test(sc));
-    if (BASE.startsWith('http:')) ok('cookie is not Secure over plain HTTP (a browser would drop it otherwise)', !/;\s*secure/i.test(sc), sc);
-    ok('cookie value is a random session id, not derived from the token', /^shelf_admin=[0-9a-f]{64}$/.test(ck));
-    x = await post('/api/libraries', { action: 'bogus' }, { ...fwd, cookie: ck });
-    ok('session cookie passes the gate', x.s === 400, `(${x.s})`);
-    x = await get('/api/admin', { headers: { ...fwd, cookie: ck } });
-    ok('GET /api/admin with the cookie → canAdmin true (what the unlock form verifies)', x.j?.canAdmin === true);
-    x = await post('/api/admin', { logout: true }, { ...fwd, cookie: ck });
-    { const sc2 = x.r.headers.get('set-cookie') || '';
-      ok('N8: logout clears the cookie with the same attributes as set (Path, HttpOnly, SameSite) and Max-Age=0', /shelf_admin=;/.test(sc2) && /max-age=0/i.test(sc2) && /path=\//i.test(sc2) && /httponly/i.test(sc2) && /samesite=strict/i.test(sc2), sc2);
-      ok('N8: the logout cookie has the same Secure flag as the login cookie', /;\s*secure/i.test(sc2) === /;\s*secure/i.test(sc), sc2); }
-    x = await post('/api/libraries', { action: 'bogus' }, { ...fwd, cookie: ck });
-    ok('after logout the old cookie is revoked server-side → 403', x.s === 403, `(${x.s})`);
-    let sawBackoff = false, ra = null;
-    for (let i = 0; i < 8 && !sawBackoff; i++) { x = await post('/api/libraries', { action: 'bogus' }, { ...fwd, 'x-admin-token': 'wrong' + i }); if (x.s === 429) { sawBackoff = true; ra = x.r.headers.get('retry-after'); } }
-    ok('repeated wrong header tokens → 429 with Retry-After (backoff on every gated endpoint)', sawBackoff && Number(ra) >= 1, `(retry-after ${ra})`);
-    x = await get('/api/libraries/find?q=seattle', { headers: { ...fwd, 'x-admin-token': tok } });
-    ok('during the backoff even the right token waits (no free guesses)', x.s === 429, `(${x.s})`);
-    await sleep(Math.max(1, Number(ra) || 1) * 1000 + 2500);
-    x = await post('/api/libraries', { action: 'bogus' }, { ...fwd, 'x-admin-token': tok });
-    ok('after the backoff the right token works again and clears it', x.s === 400, `(${x.s})`);
-    { const codes = [];
-      for (let i = 0; i < 3; i++) codes.push((await get('/libraries', { headers: { ...fwd, 'x-admin-token': 'bad' + i } })).s);
-      ok('N13: a page load with a wrong token counts one failure per request (3 page loads are not yet locked out)', codes.every((c) => c === 200), JSON.stringify(codes));
-      x = await post('/api/libraries', { action: 'bogus' }, { ...fwd, 'x-admin-token': tok });
-      ok('N13: the right token still works after those 3 failures (the clean-up for the checks above)', x.s === 400, `(${x.s})`); }
-  } else skip('token path', 'set SMOKE_ADMIN_TOKEN (server must run with the same ADMIN_TOKEN)');
+  /* ---- per-visitor libraries (cookie) */
+  console.log('your libraries');
+  const libsList = (await get('/api/libraries')).j;
+  const one = libsList[libsList.length - 1].slug;
+  x = await get('/api/libraries', { headers: { cookie: `shelf_libs=${one},not-a-library` } });
+  ok('cookie marks only known libraries as mine', x.j.filter((l) => l.mine).map((l) => l.slug).join() === one, JSON.stringify(x.j.filter((l) => l.mine)));
+  x = await get('/api/search?per=5', { headers: { cookie: `shelf_libs=${one}` } });
+  ok('default scope with a cookie is "my libraries"', x.j.filters.scope === 'cards' && x.j.filters.slugs.join() === one);
+  x = await get('/api/search?per=5');
+  ok('default scope without a cookie is all libraries', x.j.filters.scope === 'all');
+  x = await post('/api/libraries', { action: 'refresh', slug: one });
+  ok('the site cannot change the index (no POST handler)', x.s >= 400 && x.s < 500, `(${x.s})`);
 } catch (e) { failN++; console.log('  ✗ unexpected error:', e.stack || e); }
 
 /* ---- browser checks (optional) */

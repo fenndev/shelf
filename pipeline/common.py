@@ -3,13 +3,10 @@ import json, os, re, sys, unicodedata, html
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.dirname(HERE)
-PROJ = os.path.dirname(WEB)            # /workspace/library-ebooks
-sys.path.insert(0, PROJ)               # reuse crawl.py / libraries.py / build.py helpers
 DATA = os.path.join(WEB, "data")
 DB_PATH = os.environ.get("EBOOKS_DB", os.path.join(DATA, "books.db"))
 ENRICH_PATH = os.path.join(DATA, "enrich", "enrich.jsonl")
-RAW = os.path.join(PROJ, "data", "raw_jsonl")
-UA = "SorenLibraryEbooks/1.0 (personal, non-commercial catalog research; polite crawler)"
+UA = "Shelf/1.0 (ebook catalog search; polite crawler)"
 THUNDER = "https://thunder.api.overdrive.com/v2"
 
 
@@ -95,24 +92,10 @@ def clean_html(s, cap=2000):
     return s
 
 
-def iter_raw(lib):
-    p = os.path.join(RAW, lib + ".jsonl")
-    with open(p) as f:
-        for line in f:
-            try: yield json.loads(line)
-            except Exception: pass
-
-
-def load_groups(libs, recs=None):
+def load_groups(recs):
     """Group raw records into works (union of: same reserve id, shared ISBN-13, same language|title|author key).
     An ISBN is only trusted for merging if the records carrying it have <=2 distinct normalized titles
     (some publishers reuse one ISBN across a whole catalog)."""
-    if recs is None:
-        recs = []
-        for lib in libs:
-            for r in iter_raw(lib):
-                if r.get("type") == "ebook" and r.get("reserve_id"):
-                    recs.append((lib, r))
     isb = {}
     for lib, r in recs:
         t = norm_work_title(r.get("title"), r.get("subtitle"))

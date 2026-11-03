@@ -89,6 +89,12 @@
   {/if}
 </section>
 
+{#if !libs.some((l) => l.held)}
+  <p class="mx-auto mb-6 max-w-3xl rounded-xl border border-rule bg-card p-3 text-center text-sm">
+    Showing all {data.stats.libraries} libraries. <a class="font-semibold text-stamp underline" href="/libraries">Pick the libraries you have a card for</a> to see what you can borrow.
+  </p>
+{/if}
+
 {#if !dirty && facets?.genres}
   <section class="mx-auto mb-6 max-w-5xl">
     <div class="flex flex-wrap justify-center gap-2">

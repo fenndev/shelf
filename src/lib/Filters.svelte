@@ -5,6 +5,9 @@
   let tagQ = $state('');
 
   const heldAny = $derived(libs.some((l) => l.held));
+  const mineSet = $derived(new Set(libs.filter((l) => l.held).map((l) => l.slug)));
+  // facet counts come from a shared cache, so "mine" is applied here from the visitor's own list
+  const libList = $derived((facets?.libraries || libs).map((l) => ({ ...l, held: mineSet.has(l.slug) })).sort((a, b) => Number(b.held) - Number(a.held)));
   const scopeKey = $derived(p.libs === 'cards' ? 'cards' : p.libs === 'all' ? 'all' : 'custom');
   const chosen = $derived(new Set((p.libs && p.libs !== 'all' && p.libs !== 'cards' ? p.libs : '').split(',').filter(Boolean)));
 
@@ -47,11 +50,11 @@
   <h2 class="sr-only">Filters</h2>
   <h3 class="mb-2 text-[11px] font-semibold uppercase tracking-[.14em] text-ink2">Libraries</h3>
   <div class="mb-2 flex flex-wrap gap-1.5">
-    {#if heldAny}<button class="chip" class:on={scopeKey === 'cards'} onclick={() => setScope('cards')}>At your library</button>{/if}
+    {#if heldAny}<button class="chip" class:on={scopeKey === 'cards'} onclick={() => setScope('cards')}>My libraries</button>{/if}
     <button class="chip" class:on={scopeKey === 'all'} onclick={() => setScope('all')}>All</button>
   </div>
   <ul class="space-y-0.5">
-    {#each facets?.libraries || libs.map((l) => ({ ...l, n: l.n })) as l (l.id ?? l.slug)}
+    {#each libList as l (l.slug)}
       <li>
         <label class="flex cursor-pointer items-center gap-2 rounded px-1 py-1 hover:bg-card">
           <input type="checkbox" class="accent-[var(--stamp)]" checked={isLibOn(l)} onchange={() => toggleLib(l.slug)} />

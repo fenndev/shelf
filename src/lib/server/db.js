@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3';
 import path from 'node:path';
 import fs from 'node:fs';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 export const ROOT = process.cwd();
 export const DB_PATH = process.env.EBOOKS_DB || path.join(ROOT, 'data/books.db');
@@ -44,10 +45,26 @@ export function memo(key, fn) {
   return v;
 }
 
-export function libraries() {
+/** Per-request context: the visitor's own library selection (cookie `shelf_libs`), set in hooks.server.js. */
+export const request = new AsyncLocalStorage();
+export const COOKIE = 'shelf_libs';
+
+function baseLibraries() {
   fresh();
-  return memo('libs', () => q(`SELECT id, slug, key, name, site, home, held, is_consortium AS consortium, status, n_titles AS n, crawled_at AS crawledAt, note
-    FROM library ORDER BY held DESC, n_titles DESC, id`).all().map((l) => ({ ...l, held: !!l.held, consortium: !!l.consortium, bit: 2 ** l.id })));
+  return memo('libs', () => q(`SELECT id, slug, key, name, site, home, is_consortium AS consortium, n_titles AS n, crawled_at AS crawledAt
+    FROM library ORDER BY n_titles DESC, id`).all().map((l) => ({ ...l, consortium: !!l.consortium, held: false, bit: 2 ** l.id })));
 }
-export function libById() { return memo('libById', () => new Map(libraries().map((l) => [l.id, l]))); }
+/** Indexed libraries; `held` is true for the ones the current visitor has picked as theirs (never cached across requests). */
+export function libraries() {
+  const libs = baseLibraries();
+  const mine = request.getStore()?.mine;
+  if (!mine?.length) return libs;
+  return libs.map((l) => ({ ...l, held: mine.includes(l.slug) })).sort((a, b) => Number(b.held) - Number(a.held));
+}
+/** cookie value -> list of known library slugs */
+export function parseMine(v) {
+  const known = new Set(baseLibraries().map((l) => l.slug));
+  return [...new Set(String(v || '').split(',').map((s) => s.trim()).filter((s) => known.has(s)))];
+}
+export function libById() { return memo('libById', () => new Map(baseLibraries().map((l) => [l.id, l]))); }
 export function totalBooks() { fresh(); return memo('nbooks', () => q('SELECT count(*) c FROM book').get().c); }

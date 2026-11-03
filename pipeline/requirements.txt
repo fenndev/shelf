@@ -1,4 +1,6 @@
-# only needed for the similarity vectors (pipeline/similar.py); the web app itself needs just node
+# crawling (pipeline/cli.py); the web app itself needs just node
+requests
+# similar-books vectors (pipeline/similar.py)
 numpy
 scipy
 scikit-learn

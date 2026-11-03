@@ -21,7 +21,7 @@ import { coverUrl } from './util.js';
 
 export const DIR = process.env.COVER_DIR || path.join(ROOT, 'data/covers');
 const CAP = (Number(process.env.COVER_CACHE_MB) || 1536) * 1024 * 1024;
-const UA = 'SorenLibraryEbooks/1.0 (personal ebook search; polite lazy cover cache)';
+const UA = 'Shelf/1.0 (ebook search; lazy cover cache)';
 const NEG_TTL = 14 * 86400;            // a book with no cover anywhere is re-checked after two weeks
 const ERR_TTL = 15 * 60;               // transient network trouble: try again soon
 const OL_GAP_MS = 1500;                // Open Library: at most ~40 requests/min, strictly serial

@@ -58,9 +58,6 @@ CREATE TABLE IF NOT EXISTS cover(book_id INTEGER PRIMARY KEY, src TEXT NOT NULL,
   retry_after INTEGER, bytes INTEGER);   -- resolved cover source per book (server/covers.js fills it lazily)
 CREATE TABLE IF NOT EXISTS term(id INTEGER PRIMARY KEY, term TEXT UNIQUE, df INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS spell(del TEXT NOT NULL, term_id INTEGER NOT NULL, PRIMARY KEY(del, term_id)) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS job(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, lib_id INTEGER, slug TEXT, name TEXT,
-  status TEXT DEFAULT 'queued', phase TEXT, done INTEGER DEFAULT 0, total INTEGER DEFAULT 0, message TEXT,
-  created TEXT, started TEXT, finished TEXT, pid INTEGER);
 CREATE TABLE IF NOT EXISTS library_directory(key TEXT PRIMARY KEY, name TEXT, fulfillment TEXT, website_id INTEGER,
   consortium INTEGER, home TEXT, norm TEXT);
 CREATE VIRTUAL TABLE IF NOT EXISTS fts_book USING fts5(title, subtitle, author, series, extra,

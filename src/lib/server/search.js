@@ -1,0 +1,562 @@
+import { q, db, fresh, memo, libraries, libById, totalBooks } from './db.js';
+import { words, fold, dl, isbn13, looksLikeIsbn, coverUrl } from './util.js';
+
+const COLS = 'b.id,b.title,b.subtitle,b.author,b.series,b.pub_date,b.lang,b.cov,b.rid,b.color,b.pop,b.n_libs,b.lib_mask,b.avail_mask,b.fmt_mask,b.isbn';
+const SORTS = {
+  popular: 'b.pop DESC, b.id',
+  newest: "b.pub_date DESC, b.pop DESC",
+  oldest: "b.pub_date ASC, b.pop DESC",
+  title: 'b.st ASC, b.id',
+  author: 'b.sa ASC, b.st ASC',
+  libraries: 'b.n_libs DESC, b.pop DESC'
+};
+const CAP = 2500;
+const PER_DEFAULT = 24;
+const hasBit = (mask, i) => Math.floor(mask / 2 ** i) % 2 === 1;
+const ID_LIST = 'SELECT value FROM json_each(?)';
+
+/* ------------------------------------------------------------------ formats / labels */
+function formats() { return memo('formats', () => q('SELECT id, code, name FROM format ORDER BY id').all()); }
+const FMT_LABEL = { 'ebook-kindle': 'Kindle', 'ebook-overdrive': 'Libby (OverDrive Read)', 'ebook-epub-adobe': 'EPUB (Adobe DRM)', 'ebook-epub-open': 'EPUB (open)',
+  'ebook-pdf-adobe': 'PDF (Adobe DRM)', 'ebook-pdf-open': 'PDF (open)', 'ebook-kobo': 'Kobo', 'ebook-overdrive-provisional': 'OverDrive (provisional)', 'ebook-media-do': 'Media Do', 'ebook-google': 'Google Play Books' };
+const fmtName = (f) => FMT_LABEL[f.code] || f.name;
+const LANGS = { en: 'English', es: 'Spanish', fr: 'French', de: 'German', it: 'Italian', pt: 'Portuguese', ru: 'Russian', ko: 'Korean', zh: 'Chinese', ja: 'Japanese', ar: 'Arabic', uk: 'Ukrainian', fa: 'Persian', nl: 'Dutch', pl: 'Polish', tr: 'Turkish', vi: 'Vietnamese', hi: 'Hindi', sv: 'Swedish', da: 'Danish', no: 'Norwegian', fi: 'Finnish', el: 'Greek', he: 'Hebrew', la: 'Latin', tl: 'Tagalog', id: 'Indonesian', cs: 'Czech', hu: 'Hungarian', ro: 'Romanian', th: 'Thai', af: 'Afrikaans' };
+export const langName = (c) => LANGS[c] || c;
+
+/* ------------------------------------------------------------------ filters */
+const csv = (v) => (v ? String(v).split(',').map((s) => s.trim()).filter(Boolean) : []);
+
+export function parseFilters(sp) {
+  const g = (k) => (sp.get ? sp.get(k) : sp[k]);
+  const libs = libraries();
+  const held = libs.filter((l) => l.held);
+  let scope = g('libs') ?? (held.length ? 'cards' : 'all');
+  let slugs = [];
+  if (scope === 'cards') slugs = held.map((l) => l.slug);
+  else if (scope !== 'all') slugs = csv(scope).filter((s) => libs.some((l) => l.slug === s));
+  if (scope !== 'all' && scope !== 'cards' && !slugs.length) scope = 'all';
+  const sel = libs.filter((l) => slugs.includes(l.slug));
+  const mask = sel.reduce((a, l) => a + l.bit, 0) || 0;
+  return {
+    scope, slugs, mask,
+    avail: g('avail') === '1',
+    lang: csv(g('lang')),
+    fmt: csv(g('fmt')),
+    genre: csv(g('genre')).map(Number).filter(Number.isFinite),
+    tag: csv(g('tag')).map(Number).filter(Number.isFinite),
+    author: g('author') ? Number(g('author')) : null,
+    y1: g('y1') ? Number(g('y1')) : null,
+    y2: g('y2') ? Number(g('y2')) : null,
+    sort: SORTS[g('sort')] ? g('sort') : g('sort') === 'relevance' ? 'relevance' : null,
+    page: Math.max(1, parseInt(g('page') || '1', 10) || 1),
+    per: Math.min(100, Math.max(1, parseInt(g('per') || PER_DEFAULT, 10) || PER_DEFAULT))
+  };
+}
+
+function filterSql(f) {
+  const base = []; // [clause, ...params]
+  const allMask = libraries().reduce((a, l) => a + l.bit, 0);
+  if (f.mask) base.push(['(b.lib_mask & ?) != 0', f.mask]);
+  if (f.avail) base.push(['(b.avail_mask & ?) != 0', f.mask || allMask]);
+  if (f.lang.length) base.push([`b.lang IN (${f.lang.map(() => '?').join(',')})`, ...f.lang]);
+  if (f.fmt.length) {
+    const fm = formats().filter((x) => f.fmt.includes(x.code)).reduce((a, x) => a + 2 ** x.id, 0);
+    if (fm) base.push(['(b.fmt_mask & ?) != 0', fm]);
+  }
+  if (f.y1) base.push(['b.pub_date >= ?', `${f.y1}`]);
+  if (f.y2) base.push(['b.pub_date < ?', `${f.y2 + 1}`]);
+  // Facet predicates. A rare facet drives the page query through an IN-subquery (index lookup, then sort);
+  // common facets use EXISTS so the popularity-ordered scan can stop after one page.
+  const facets = [
+    ...f.genre.map((id) => ({ id, tbl: 'book_subject', col: 'subject_id', n: memo('sn:' + id, () => q('SELECT n FROM subject WHERE id=?').get(id)?.n ?? 0) })),
+    ...f.tag.map((id) => ({ id, tbl: 'book_tags', col: 'tag_id', n: memo('tn:' + id, () => q('SELECT n FROM tag WHERE id=?').get(id)?.n ?? 0) })),
+    ...(f.author ? [{ id: f.author, tbl: 'book_author', col: 'author_id', n: memo('an:' + f.author, () => q('SELECT n FROM author WHERE id=?').get(f.author)?.n ?? 0) }] : [])
+  ];
+  let driver = null;
+  for (const x of facets) if (x.n < 8000 && (!driver || x.n < driver.n)) driver = x;
+  const exists = (x) => [`EXISTS (SELECT 1 FROM ${x.tbl} z WHERE z.book_id=b.id AND z.${x.col}=?)`, x.id];
+  const pageClauses = [...base, ...facets.map((x) => (x === driver ? [`b.id IN (SELECT book_id FROM ${x.tbl} WHERE ${x.col}=?)`, x.id] : exists(x)))];
+  const flat = (cl) => ({ where: cl.length ? ' AND ' + cl.map((c) => c[0]).join(' AND ') : '', params: cl.flatMap((c) => c.slice(1)) });
+  const out = flat(pageClauses);
+  out.any = pageClauses.length > 0;
+  out.single = facets.length === 1 && pageClauses.length === 1 ? facets[0].n : null;
+  if (facets.length) {
+    const d = facets.reduce((a, x) => (x.n < a.n ? x : a));
+    const cl = [...base, ...facets.filter((x) => x !== d).map(exists)];
+    const r = flat(cl);
+    out.count = { sql: `SELECT count(*) c FROM ${d.tbl} d0 JOIN book b ON b.id=d0.book_id WHERE d0.${d.col}=?${r.where}`, params: [d.id, ...r.params] };
+  }
+  else if (base.length === 1 && f.mask && Number.isInteger(Math.log2(f.mask))) {
+    out.count = { sql: 'SELECT count(DISTINCT book_id) c FROM avail WHERE lib_id=?', params: [Math.log2(f.mask)] };
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------------ card projection */
+export function card(r) {
+  const libs = libraries();
+  const have = [], av = [];
+  for (const l of libs) {
+    if (hasBit(r.lib_mask, l.id)) { have.push(l.id); if (hasBit(r.avail_mask, l.id)) av.push(l.id); }
+  }
+  return {
+    id: r.id, title: r.title, subtitle: r.subtitle, author: r.author, series: r.series, year: r.pub_date ? r.pub_date.slice(0, 4) : null,
+    lang: r.lang, cover: coverUrl(r.cov, r.rid, 150), color: r.color ? '#' + r.color : null, isbn: r.isbn, libs: have, av
+  };
+}
+
+/* ------------------------------------------------------------------ spelling + match building */
+function termInfo(t) {
+  return memo('t:' + t, () => q('SELECT id, df FROM term WHERE term=?').get(t) || null);
+}
+function corrections(t) {
+  return memo('c:' + t, () => {
+    if (t.length < 4) return [];
+    const dels = new Set([t]);
+    for (let i = 0; i < t.length; i++) dels.add(t.slice(0, i) + t.slice(i + 1));
+    const arr = [...dels];
+    const rows = db().prepare(`SELECT DISTINCT tm.term, tm.df FROM spell s JOIN term tm ON tm.id=s.term_id WHERE s.del IN (${arr.map(() => '?').join(',')})`).all(...arr);
+    const maxd = t.length >= 9 ? 2 : 1;
+    const out = [];
+    for (const r of rows) {
+      if (r.term === t) continue;
+      const d = dl(t, r.term, maxd);
+      if (d <= maxd && (d === 1 || r.term[0] === t[0])) out.push({ term: r.term, df: r.df, d });
+    }
+    out.sort((a, b) => a.d - b.d || b.df - a.df);
+    return out.slice(0, 4);
+  });
+}
+function prefixCount(t) {
+  return memo('p:' + t, () => {
+    const r = q('SELECT count(*) c FROM term WHERE term >= ? AND term < ?').get(t, t + '\uffff');
+    return r.c;
+  });
+}
+
+const qt = (s) => '"' + s.replace(/"/g, '') + '"';
+
+/**
+ * Parse a user query into field groups, then build an FTS5 MATCH string:
+ *  - last token also matches as a prefix (search-as-you-type)
+ *  - tokens with no / rare exact hits are replaced / augmented by spelling candidates (deletes-1 index + Damerau distance)
+ *  - very common words are dropped when other words exist; unknown words are dropped (reported)
+ */
+export function parseQuery(raw, mode = 'all') {
+  let text = (raw || '').trim();
+  const groups = [];
+  const fieldRe = /\b(title|author|by|series|desc|genre|subject)\s*:\s*(?:"([^"]+)"|(\S+))/gi;
+  const filters = [];
+  text = text.replace(fieldRe, (_, f, a, b) => {
+    f = f.toLowerCase(); const v = a || b;
+    if (f === 'genre' || f === 'subject') filters.push(v);
+    else groups.push({ field: f === 'by' ? 'author' : f, text: v });
+    return ' ';
+  }).trim();
+  const phrases = [];
+  text = text.replace(/"([^"]+)"/g, (_, p) => { phrases.push(p); return ' '; }).trim();
+  for (const p of phrases) groups.push({ field: mode === 'all' ? 'all' : mode, text: p, phrase: true });
+  if (text) groups.push({ field: mode, text });
+  const typing = !/\s$/.test(raw || '');
+  return { groups, genreWords: filters, typing, raw: (raw || '').trim() };
+}
+
+function buildMatch(pq) {
+  const N = totalBooks();
+  const exprs = [], info = { tokens: [], dropped: [], corrected: [], fuzzy: false, all: [] };
+  const colFilter = { title: '{title subtitle}', author: '{author}', series: '{series}' };
+  let gi = 0;
+  for (const g of pq.groups) {
+    if (g.field === 'desc') continue;
+    const ws = words(g.text).filter((w) => w.length > 1 || /\d/.test(w));
+    if (!ws.length) continue;
+    const isLast = gi === pq.groups.length - 1 || false;
+    gi++;
+    if (g.phrase) { const e = qt(ws.join(' ')); exprs.push(colFilter[g.field] ? `${colFilter[g.field]} : ${e}` : e); info.all.push(...ws); continue; }
+    const parts = [];
+    const ti = ws.map((w) => ({ w, info: termInfo(w) }));
+    const hasContent = ti.some((x) => !x.info || x.info.df <= N * 0.08);
+    ti.forEach((x, i) => {
+      const last = i === ti.length - 1 && pq.typing && isLast;
+      const df = x.info ? x.info.df : 0;
+      info.all.push(x.w);
+      if (hasContent && df > N * 0.08 && ti.length > 1 && !last) { info.dropped.push(x.w); return; }  // stop word
+      const alts = [];
+      const exactOk = df >= 3;
+      if (df > 0) alts.push(qt(x.w));
+      if (last && x.w.length >= 2 && (x.w.length >= 3 || df === 0 || ws.length === 1)) alts.push(qt(x.w) + '*');
+      let cor = [];
+      if (!exactOk && !(last && prefixCount(x.w) >= 3)) cor = corrections(x.w);
+      if (cor.length > 1 && ti.length > 1) {
+        // choose between equally-plausible spellings by how well they co-occur with the other (known) words
+        const others = ti.filter((o) => o !== x).map((o) => (o.info && o.info.df >= 3 ? o.w : (corrections(o.w)[0] || {}).term)).filter(Boolean).map(qt);
+        if (others.length) {
+          cor = cor.map((c) => ({ ...c, co: memo('co:' + c.term + '|' + others.join(), () => {
+            try { return q(`SELECT count(*) c FROM (SELECT rowid FROM fts_book WHERE fts_book MATCH ? LIMIT 200)`).get(qt(c.term) + ' AND ' + others.join(' AND ')).c; } catch { return 0; }
+          }) }));
+          cor.sort((a, b) => b.co - a.co || a.d - b.d || b.df - a.df);
+        }
+      }
+      if (cor.length) {
+        // only keep corrections that are clearly more plausible than the literal term
+        const keep = cor.filter((c) => c.d <= 1 || df === 0).slice(0, 3);
+        for (const c of keep) alts.push(qt(c.term));
+        if (keep.length && df < 3) { info.fuzzy = true; info.corrected.push([x.w, keep[0].term]); }
+      }
+      if (!alts.length) { info.dropped.push(x.w); info.unknown = (info.unknown || 0) + 1; return; }
+      parts.push(alts.length > 1 ? '(' + alts.join(' OR ') + ')' : alts[0]);
+    });
+    if (parts.length) { const e = parts.join(' AND '); exprs.push(colFilter[g.field] ? `${colFilter[g.field]} : (${e})` : `(${e})`); }
+  }
+  info.match = exprs.join(' AND ');
+  return info;
+}
+
+function trigramCandidates(rawq, limit = 400) {
+  const text = fold(rawq).replace(/[^\p{L}\p{N} ]+/gu, ' ').replace(/\s+/g, ' ').trim();
+  if (text.length < 3) return [];
+  const grams = new Set();
+  for (const w of text.split(' ')) for (let i = 0; i + 3 <= w.length; i++) grams.add(w.slice(i, i + 3));
+  if (!grams.size) return [];
+  const arr = [...grams];
+  const counts = db().prepare(`SELECT term, doc FROM fts_tri_v WHERE term IN (${arr.map(() => '?').join(',')})`).all(...arr);
+  const df = new Map(counts.map((c) => [c.term, c.doc]));
+  const ranked = arr.map((g) => [g, df.get(g) ?? 0]).filter((x) => x[1] > 0).sort((a, b) => a[1] - b[1]).slice(0, 7);
+  if (!ranked.length) return [];
+  const m = ranked.map((x) => qt(x[0])).join(' OR ');
+  try {
+    return q(`SELECT rowid AS id, bm25(fts_tri) AS s FROM fts_tri WHERE fts_tri MATCH ? ORDER BY s LIMIT ?`).all(m, limit);
+  } catch { return []; }
+}
+
+/* ------------------------------------------------------------------ ranking */
+function tokenSim(t, cand, last) {
+  if (t === cand) return 1;
+  if (last && cand.startsWith(t)) return 0.92;
+  if (t.length >= 4 && Math.abs(t.length - cand.length) <= 2) {
+    const d = dl(t, cand, 2);
+    if (d <= 2) return 1 - d / Math.max(t.length, cand.length) - 0.05;
+  }
+  return 0;
+}
+function rank(rows, scores, qw, nlib) {
+  const maxS = Math.max(1e-9, ...rows.map((r) => scores.get(r.id) || 0));
+  const qj = qw.join(' ');
+  for (const r of rows) {
+    const tw = words(`${r.title} ${r.subtitle || ''}`), aw = words(r.author || ''), sw = words(r.series || '');
+    let sum = 0;
+    qw.forEach((t, i) => {
+      const last = i === qw.length - 1;
+      let best = 0;
+      for (const w of tw) { const s = tokenSim(t, w, last); if (s > best) best = s; if (best === 1) break; }
+      if (best < 1) for (const w of aw) { const s = 0.9 * tokenSim(t, w, last); if (s > best) best = s; }
+      if (best < 1) for (const w of sw) { const s = 0.7 * tokenSim(t, w, last); if (s > best) best = s; }
+      sum += best;
+    });
+    const tsim = qw.length ? sum / qw.length : 0;
+    const tj = words(r.title).join(' ');
+    let bonus = 0;
+    if (tj === qj) bonus = 0.35; else if (tj.startsWith(qj)) bonus = 0.18; else if (tj.includes(qj)) bonus = 0.08;
+    r.score = 0.30 * ((scores.get(r.id) || 0) / maxS) + 0.46 * tsim + 0.14 * Math.min(1, r.pop / 1500) + 0.04 * (r.n_libs / Math.max(1, nlib)) + bonus;
+  }
+}
+
+/* ------------------------------------------------------------------ facets */
+export function facetsFor(ids, f, approx = false) {
+  const j = JSON.stringify(ids);
+  const libs = libraries();
+  const rows = q(`SELECT b.lang, b.lib_mask, b.avail_mask, b.fmt_mask FROM book b WHERE b.id IN (${ID_LIST})`).all(j);
+  const lang = new Map(), libN = new Map(), fmtN = new Map();
+  for (const r of rows) {
+    lang.set(r.lang, (lang.get(r.lang) || 0) + 1);
+    for (const l of libs) if (hasBit(r.lib_mask, l.id)) libN.set(l.id, (libN.get(l.id) || 0) + 1);
+    for (const x of formats()) if (hasBit(r.fmt_mask, x.id)) fmtN.set(x.code, (fmtN.get(x.code) || 0) + 1);
+  }
+  const genres = q(`SELECT s.id, s.name, count(*) n FROM book_subject bs JOIN subject s ON s.id=bs.subject_id WHERE bs.book_id IN (${ID_LIST}) GROUP BY s.id ORDER BY n DESC LIMIT 60`).all(j);
+  const tagRows = q(`SELECT t.id, t.type, t.name, count(*) n FROM book_tags bt JOIN tag t ON t.id=bt.tag_id WHERE bt.book_id IN (${ID_LIST}) AND t.n >= 5 GROUP BY t.id ORDER BY n DESC`).all(j);
+  const tags = { audience: [], bisac: [], series: [], publisher: [] };
+  for (const t of tagRows) if (tags[t.type] && tags[t.type].length < (t.type === 'bisac' ? 40 : 20)) tags[t.type].push(t);
+  return packFacets({ lang, libN, fmtN, genres, tags, approx, f });
+}
+function packFacets({ lang, libN, fmtN, genres, tags, approx, f }) {
+  const libs = libraries();
+  return {
+    approx,
+    genres,
+    tags,
+    languages: [...lang].sort((a, b) => b[1] - a[1]).slice(0, 14).map(([code, n]) => ({ code, name: langName(code), n })),
+    formats: formats().filter((x) => fmtN.get(x.code)).map((x) => ({ code: x.code, name: fmtName(x), n: fmtN.get(x.code) })).sort((a, b) => b.n - a.n),
+    libraries: libs.map((l) => ({ slug: l.slug, name: l.name, held: l.held, n: libN.get(l.id) || 0 }))
+  };
+}
+function globalFacets() {
+  return memo('gfacets', () => {
+    const libs = libraries();
+    const lang = new Map(q('SELECT lang, count(*) c FROM book GROUP BY lang').all().map((r) => [r.lang, r.c]));
+    const libN = new Map(libs.map((l) => [l.id, l.n]));
+    const fmtN = new Map();
+    for (const r of q('SELECT fmt_mask, count(*) c FROM book GROUP BY fmt_mask').all())
+      for (const x of formats()) if (hasBit(r.fmt_mask, x.id)) fmtN.set(x.code, (fmtN.get(x.code) || 0) + r.c);
+    const genres = q('SELECT id, name, n FROM subject ORDER BY n DESC LIMIT 60').all();
+    const tags = { audience: [], bisac: [], series: [], publisher: [] };
+    for (const t of q('SELECT id, type, name, n FROM tag WHERE n >= 5 ORDER BY n DESC').all())
+      if (tags[t.type] && tags[t.type].length < (t.type === 'bisac' ? 40 : 20)) tags[t.type].push(t);
+    return packFacets({ lang, libN, fmtN, genres, tags, approx: false });
+  });
+}
+function selectedInfo(f) {
+  const out = { genres: [], tags: [], author: null };
+  if (f.genre.length) out.genres = q(`SELECT id, name, n FROM subject WHERE id IN (${f.genre.map(() => '?').join(',')})`).all(...f.genre);
+  if (f.tag.length) out.tags = q(`SELECT id, type, name, n FROM tag WHERE id IN (${f.tag.map(() => '?').join(',')})`).all(...f.tag);
+  if (f.author) out.author = q('SELECT id, name, n FROM author WHERE id=?').get(f.author) || null;
+  return out;
+}
+
+/* ------------------------------------------------------------------ main search */
+export function search(sp, { mode = 'all' } = {}) {
+  const t0 = performance.now();
+  fresh();
+  const f = parseFilters(sp);
+  const raw = (sp.get ? sp.get('q') : sp.q) || '';
+  mode = (sp.get ? sp.get('in') : sp.in) || mode;
+  if (!['all', 'title', 'author', 'series', 'desc'].includes(mode)) mode = 'all';
+  const fs = filterSql(f);
+  const res = { q: raw, mode, filters: f, sel: selectedInfo(f), items: [], total: 0, page: f.page, per: f.per, via: 'browse', ms: 0 };
+  const nlib = Math.max(1, libraries().length);
+
+  // ---- ISBN
+  const isbnRaw = looksLikeIsbn(raw);
+  if (isbnRaw) {
+    const i13 = isbn13(isbnRaw);
+    const ids = q('SELECT book_id FROM isbn WHERE isbn=?').all(i13).map((r) => r.book_id);
+    res.via = 'isbn'; res.isbn = i13;
+    const rows = ids.length ? db().prepare(`SELECT ${COLS} FROM book b WHERE b.id IN (${ID_LIST})`).all(JSON.stringify(ids)) : [];
+    res.items = rows.map(card); res.total = rows.length;
+    res.facets = null; res.ms = performance.now() - t0;
+    if (!rows.length) res.note = `No book with ISBN ${i13} in the indexed libraries.`;
+    return res;
+  }
+
+  // ---- "books like X" / "similar to X" -> resolve X by title, return its neighbours
+  const lk = /^\s*(?:(?:books?|novels?|titles?|something|stuff|more|ebooks?)\s+)?(?:like|similar\s+to|such\s+as)[:\s]+(.{2,})$/i.exec(raw);
+  if (lk && !/^[a-z]+:/i.test(lk[1])) {
+    const sp2 = new URLSearchParams(sp.toString ? sp.toString() : ''); sp2.set('q', lk[1].replace(/^["“]|["”]$/g, '')); sp2.set('in', 'title'); sp2.set('libs', 'all'); sp2.delete('page'); sp2.set('per', '1');
+    const hit = search(sp2).items[0];
+    if (hit) {
+      const sm = similar(hit.id, sp, 60);
+      if (sm) {
+        const per = f.per, off = (f.page - 1) * per;
+        res.via = 'similar'; res.like = sm.base; res.items = sm.items.slice(off, off + per); res.total = sm.items.length;
+        res.note = `Books similar to “${sm.base.title}”`; res.facets = null; res.ms = performance.now() - t0;
+        return res;
+      }
+    }
+  }
+
+  const pq = parseQuery(raw, mode);
+  // genre:xxx typed in the box -> resolve into filter
+  for (const gw of pq.genreWords) {
+    const s = q('SELECT id FROM subject WHERE lower(name) = ? OR lower(name) LIKE ? ORDER BY n DESC LIMIT 1').get(gw.toLowerCase(), gw.toLowerCase() + '%');
+    if (s && !f.genre.includes(s.id)) f.genre.push(s.id);
+  }
+  const fs2 = pq.genreWords.length ? filterSql(f) : fs;
+
+  const textGroups = pq.groups.filter((g) => g.text && words(g.text).length);
+  if (!textGroups.length) return browse(res, f, fs2, t0);
+
+  // ---- text search
+  let cand = new Map(); // id -> bm25 positive score
+  let info = { all: [], corrected: [], dropped: [] };
+  const descGroups = textGroups.filter((g) => g.field === 'desc');
+  if (descGroups.length === textGroups.length) {
+    res.via = 'description';
+    const m = descGroups.flatMap((g) => words(g.text)).map(qt).join(' AND ');
+    try { for (const r of q('SELECT rowid AS id, rank AS s FROM fts_desc WHERE fts_desc MATCH ? ORDER BY rank LIMIT ?').all(m, CAP)) cand.set(r.id, -r.s); } catch {}
+    info.all = descGroups.flatMap((g) => words(g.text));
+  } else {
+    info = buildMatch(pq);
+    res.via = 'fts';
+    if (info.match) {
+      try {
+        for (const r of q(`SELECT rowid AS id, bm25(fts_book, 10, 4, 8, 6, 1) AS s FROM fts_book WHERE fts_book MATCH ? ORDER BY s LIMIT ?`).all(info.match, CAP)) cand.set(r.id, -r.s);
+      } catch (e) { res.matchError = String(e.message || e); }
+    }
+    if (cand.size < 6 && mode !== 'author' && pq.groups.every((g) => !g.phrase)) {
+      const tri = trigramCandidates(info.all.join(' ') || raw);
+      if (tri.length) {
+        let added = 0;
+        for (const r of tri) if (!cand.has(r.id)) { cand.set(r.id, -r.s * 0.6); added++; }
+        if (added) res.via = cand.size === added ? 'fuzzy' : 'fts+fuzzy';
+      }
+    }
+    if (cand.size < 6 && mode === 'all' && info.all.length) {
+      const m = info.all.filter((w) => w.length > 2).map(qt).join(' OR ');
+      if (m) try { for (const r of q('SELECT rowid AS id, rank AS s FROM fts_desc WHERE fts_desc MATCH ? ORDER BY rank LIMIT 300').all(m)) if (!cand.has(r.id)) cand.set(r.id, -r.s * 0.15); res.via += '+desc'; } catch {}
+    }
+  }
+  if (info.corrected && info.corrected.length) {
+    let dym = raw; for (const [a, b] of info.corrected) dym = dym.replace(new RegExp('\\b' + a + '\\b', 'i'), b);
+    if (dym.toLowerCase() !== raw.toLowerCase()) res.didYouMean = dym;
+  }
+  const ids = [...cand.keys()];
+  if (!ids.length) { res.facets = null; res.ms = performance.now() - t0; return res; }
+  const rows = db().prepare(`SELECT ${COLS} FROM book b WHERE b.id IN (${ID_LIST})${fs2.where}`).all(JSON.stringify(ids), ...fs2.params);
+  const qw = info.all.length ? info.all : words(raw);
+  rank(rows, cand, qw, nlib);
+  const sort = f.sort && f.sort !== 'relevance' ? f.sort : 'relevance';
+  if (sort === 'relevance') rows.sort((a, b) => b.score - a.score);
+  else sortRows(rows, sort);
+  res.total = rows.length; res.capped = ids.length >= CAP;
+  res.sort = sort;
+  const start = (f.page - 1) * f.per;
+  res.items = rows.slice(start, start + f.per).map(card);
+  res.facets = facetsFor(rows.map((r) => r.id), f, res.capped);
+  res.ms = performance.now() - t0;
+  return res;
+}
+
+function sortRows(rows, sort) {
+  const cmp = {
+    popular: (a, b) => b.pop - a.pop,
+    newest: (a, b) => (b.pub_date || '').localeCompare(a.pub_date || '') || b.pop - a.pop,
+    oldest: (a, b) => (a.pub_date || '9').localeCompare(b.pub_date || '9') || b.pop - a.pop,
+    title: (a, b) => (a.title || '').localeCompare(b.title || ''),
+    author: (a, b) => (a.author || '').localeCompare(b.author || ''),
+    libraries: (a, b) => b.n_libs - a.n_libs || b.pop - a.pop
+  }[sort];
+  rows.sort(cmp);
+}
+
+function browse(res, f, fs, t0) {
+  const sort = f.sort && f.sort !== 'relevance' ? f.sort : 'popular';
+  res.sort = sort; res.via = 'browse';
+  const start = (f.page - 1) * f.per;
+  const order = SORTS[sort];
+  const sql = `SELECT ${COLS} FROM b_view b WHERE 1=1${fs.where} ORDER BY ${order} LIMIT ? OFFSET ?`.replace('b_view', 'book');
+  const rows = q(sql).all(...fs.params, f.per, start);
+  res.items = rows.map(card);
+  const key = 'cnt:' + fs.where + JSON.stringify(fs.params);
+  res.total = fs.single != null ? fs.single : fs.count ? memo(key, () => q(fs.count.sql).get(...fs.count.params).c)
+    : fs.any ? memo(key, () => q(`SELECT count(*) c FROM book b WHERE 1=1${fs.where}`).get(...fs.params).c) : totalBooks();
+  if (!fs.any) res.facets = globalFacets();
+  else {
+    const cap = 3000;
+    const ids = memo('ids:' + key + sort, () => q(`SELECT b.id FROM book b WHERE 1=1${fs.where} ORDER BY ${order} LIMIT ${cap}`).all(...fs.params).map((r) => r.id));
+    res.facets = memo('fac:' + key + sort, () => facetsFor(ids, f, res.total > cap));
+  }
+  res.ms = performance.now() - t0;
+  return res;
+}
+
+/* ------------------------------------------------------------------ suggestions */
+export function suggest(raw, limit = 6) {
+  fresh();
+  const t0 = performance.now();
+  const text = (raw || '').trim();
+  const out = { q: text, books: [], authors: [], genres: [], ms: 0 };
+  if (text.length < 2) return out;
+  const isbn = looksLikeIsbn(text);
+  if (isbn) {
+    const ids = q('SELECT book_id FROM isbn WHERE isbn=?').all(isbn13(isbn)).map((r) => r.book_id);
+    if (ids.length) out.books = db().prepare(`SELECT ${COLS} FROM book b WHERE b.id IN (${ID_LIST})`).all(JSON.stringify(ids)).map(card);
+    out.ms = performance.now() - t0; return out;
+  }
+  const pq = parseQuery(text, 'all');
+  const info = buildMatch(pq);
+  const cand = new Map();
+  if (info.match) try { for (const r of q('SELECT rowid AS id, bm25(fts_book, 10, 4, 8, 6, 1) AS s FROM fts_book WHERE fts_book MATCH ? ORDER BY s LIMIT 150').all(info.match)) cand.set(r.id, -r.s); } catch {}
+  if (cand.size < 3) for (const r of trigramCandidates(text, 60)) cand.set(r.id, -r.s * 0.6);
+  if (cand.size) {
+    const rows = db().prepare(`SELECT ${COLS} FROM book b WHERE b.id IN (${ID_LIST})`).all(JSON.stringify([...cand.keys()]));
+    rank(rows, cand, info.all.length ? info.all : words(text), libraries().length);
+    rows.sort((a, b) => b.score - a.score);
+    out.books = rows.slice(0, limit).map(card);
+  }
+  // authors
+  const ws = words(text).filter((w) => w.length > 1);
+  if (ws.length) {
+    const m = ws.map((w, i) => (i === ws.length - 1 ? qt(w) + '*' : qt(w))).join(' AND ');
+    try {
+      const ids = q('SELECT rowid AS id FROM fts_author WHERE fts_author MATCH ? LIMIT 80').all(m).map((r) => r.id);
+      if (ids.length) out.authors = db().prepare(`SELECT id, name, n FROM author WHERE id IN (${ID_LIST}) ORDER BY n DESC LIMIT 4`).all(JSON.stringify(ids));
+    } catch {}
+  }
+  const tl = fold(text);
+  out.genres = memo('subjects', () => q('SELECT id, name, n FROM subject ORDER BY n DESC').all()).filter((s) => fold(s.name).includes(tl)).slice(0, 3);
+  out.ms = performance.now() - t0;
+  return out;
+}
+
+/* ------------------------------------------------------------------ similar */
+export function similar(id, sp, limit = 30) {
+  fresh();
+  const t0 = performance.now();
+  const base = q(`SELECT ${COLS} FROM book b WHERE b.id=?`).get(id);
+  if (!base) return null;
+  const f = parseFilters(sp || new URLSearchParams());
+  const authors = q('SELECT author_id FROM book_author WHERE book_id=?').all(id).map((r) => r.author_id);
+  const subj = new Set(q('SELECT subject_id FROM book_subject WHERE book_id=?').all(id).map((r) => r.subject_id));
+  const bisac = new Set(q("SELECT bt.tag_id FROM book_tags bt JOIN tag t ON t.id=bt.tag_id WHERE bt.book_id=? AND t.type='bisac'").all(id).map((r) => r.tag_id));
+  const sc = new Map(); const why = new Map();
+  const add = (bid, s, reason) => { if (bid === id) return; sc.set(bid, (sc.get(bid) || 0) + s); if (reason) { const a = why.get(bid) || []; if (!a.includes(reason)) a.push(reason); why.set(bid, a); } };
+  const sim = q('SELECT nb FROM similar WHERE book_id=?').get(id);
+  let usedPre = false;
+  if (sim && sim.nb && sim.nb.length >= 5) {
+    usedPre = true;
+    const n = sim.nb.length / 5;
+    const buf = Buffer.from(sim.nb.buffer, sim.nb.byteOffset, sim.nb.length);
+    for (let i = 0; i < n; i++) add(buf.readInt32LE(i * 4), 1.1 * (buf[n * 4 + i] / 255), 'Similar text');
+  }
+  if (!usedPre) {
+    // distinctive-word BM25 over descriptions: fallback for books added after the neighbour list was built (slower: ~150ms)
+    const d = q('SELECT description FROM book_text WHERE book_id=?').get(id);
+    let text = base.title + ' ' + (base.series || '');
+    if (d) text += ' ' + require_inflate(d.description);
+    const stop = new Set('the and for that with this from have was were are not but you your his her they them their there been will would about into more than when what which while who how can out its all one has had she him our any after over also only such may could other these those some then them just'.split(' '));
+    const ws = [...new Set(words(text).filter((w) => w.length > 3 && !stop.has(w)))].slice(0, 24);
+    if (ws.length) try {
+      for (const r of q('SELECT rowid AS id, rank AS s FROM fts_desc WHERE fts_desc MATCH ? ORDER BY rank LIMIT 120').all(ws.map(qt).join(' OR '))) add(r.id, Math.min(0.9, -r.s / 50), 'Similar description');
+    } catch {}
+  }
+  for (const a of authors) for (const r of q('SELECT book_id FROM book_author WHERE author_id=? LIMIT 60').all(a)) add(r.book_id, 0.45, 'Same author');
+  if (base.series) for (const r of q('SELECT id FROM book WHERE series=? LIMIT 60').all(base.series)) add(r.id, 0.6, 'Same series');
+  if (!usedPre && bisac.size) {
+    const rare = q(`SELECT id FROM tag WHERE id IN (${[...bisac].map(() => '?').join(',')}) ORDER BY n ASC LIMIT 1`).get(...bisac);
+    if (rare) for (const r of q('SELECT b.id FROM book_tags t JOIN book b ON b.id=t.book_id WHERE t.tag_id=? ORDER BY b.pop DESC LIMIT 200').all(rare.id)) add(r.id, 0.2, null);
+  }
+  const ids = [...sc.keys()];
+  if (!ids.length) return { base: card(base), items: [], ms: performance.now() - t0 };
+  const fs = filterSql({ ...f, genre: [], tag: [], author: null, y1: null, y2: null });
+  const rows = db().prepare(`SELECT ${COLS} FROM book b WHERE b.id IN (${ID_LIST}) AND b.lang = ?${fs.where}`).all(JSON.stringify(ids), base.lang, ...fs.params);
+  const sj = new Map(), bt = new Map();
+  const jj = JSON.stringify(rows.map((r) => r.id));
+  for (const r of db().prepare(`SELECT book_id, subject_id FROM book_subject WHERE book_id IN (${ID_LIST})`).all(jj)) { (sj.get(r.book_id) || sj.set(r.book_id, []).get(r.book_id)).push(r.subject_id); }
+  for (const r of db().prepare(`SELECT bt.book_id, bt.tag_id FROM book_tags bt JOIN tag t ON t.id=bt.tag_id WHERE t.type='bisac' AND bt.book_id IN (${ID_LIST})`).all(jj)) { (bt.get(r.book_id) || bt.set(r.book_id, []).get(r.book_id)).push(r.tag_id); }
+  const jac = (a, set) => { if (!a || !a.length || !set.size) return 0; let i = 0; for (const x of a) if (set.has(x)) i++; return i / (a.length + set.size - i); };
+  for (const r of rows) {
+    const js = jac(sj.get(r.id), subj), jb = jac(bt.get(r.id), bisac);
+    let s = sc.get(r.id) + 0.3 * js + 0.3 * jb + 0.05 * Math.min(1, r.pop / 1500);
+    r.score = s;
+    const w = why.get(r.id) || [];
+    if (!w.length || (js + jb > 0.4 && !w.includes('Same author'))) w.push('Similar genres');
+    r.why = w.slice(0, 2).join(' · ');
+  }
+  rows.sort((a, b) => b.score - a.score);
+  return { base: card(base), items: rows.slice(0, limit).map((r) => ({ ...card(r), why: r.why })), ms: performance.now() - t0, precomputed: usedPre };
+}
+
+import zlib from 'node:zlib';
+function require_inflate(buf) { try { return zlib.inflateSync(buf).toString('utf8'); } catch { return ''; } }
+export { require_inflate as inflate };
+
+export function cardsByIds(ids) {
+  fresh();
+  if (!ids.length) return [];
+  const rows = db().prepare(`SELECT ${COLS} FROM book b WHERE b.id IN (${ID_LIST})`).all(JSON.stringify(ids));
+  const m = new Map(rows.map((r) => [r.id, card(r)]));
+  return ids.map((i) => m.get(i)).filter(Boolean);
+}
+export function homeStats() {
+  fresh();
+  return memo('stats', () => ({ books: totalBooks(), libraries: libraries().length, authors: q('SELECT count(*) c FROM author').get().c }));
+}

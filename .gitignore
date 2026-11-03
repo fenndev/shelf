@@ -1,0 +1,12 @@
+node_modules/
+build/
+.svelte-kit/
+data/*.db
+data/*.db-*
+data/raw_jsonl/
+data/enrich/
+data/*.log
+data/worker.lock
+data/directory.json
+__pycache__/
+*.pyc

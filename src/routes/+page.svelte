@@ -1,0 +1,171 @@
+<script>
+  import { untrack } from 'svelte';
+  import { replaceState } from '$app/navigation';
+  import { page } from '$app/state';
+  import SearchBox from '$lib/SearchBox.svelte';
+  import Filters from '$lib/Filters.svelte';
+  import BookCard from '$lib/BookCard.svelte';
+  import { debounce, params, nf } from '$lib/client.js';
+
+  let { data } = $props();
+  const f0 = untrack(() => data.result.filters);
+  let p = $state({
+    q: untrack(() => data.result.q), in: untrack(() => data.result.mode) || 'all',
+    sort: untrack(() => page.url.searchParams.get('sort')) || '',
+    libs: untrack(() => page.url.searchParams.get('libs')) || '',
+    avail: f0.avail, lang: [...f0.lang], fmt: [...f0.fmt], genre: [...f0.genre], tag: [...f0.tag],
+    author: f0.author, y1: f0.y1, y2: f0.y2
+  });
+  let res = $state(untrack(() => data.result));
+  let items = $state(untrack(() => data.result.items));
+  let facets = $state(untrack(() => data.result.facets));
+  let pageNo = $state(1), loading = $state(false), more = $state(false), err = $state('');
+  let drawer = $state(false), box, sentinel = $state();
+  const libs = $derived(data.libs);
+  const hasQuery = $derived(p.q.trim().length > 0);
+  const dirty = $derived(hasQuery || p.genre.length || p.tag.length || p.lang.length || p.fmt.length || p.author || p.avail || p.y1 || p.y2 || p.libs === 'all');
+  let ctl, seq = 0;
+
+  async function run(reset = true) {
+    ctl?.abort(); ctl = new AbortController();
+    const my = ++seq;
+    const u = params(p);
+    if (reset) { pageNo = 1; } 
+    const qs = new URLSearchParams(u); if (pageNo > 1) qs.set('page', pageNo);
+    loading = reset; more = !reset;
+    try {
+      const r = await (await fetch('/api/search?' + qs, { signal: ctl.signal })).json();
+      if (my !== seq) return;
+      res = r; err = '';
+      items = reset ? r.items : [...items, ...r.items];
+      if (r.facets) facets = r.facets;
+      if (reset) { const s = u.toString(); replaceState(s ? '?' + s : page.url.pathname, page.state); }
+    } catch (e) { if (e.name !== 'AbortError') err = 'Search failed — ' + e.message; }
+    finally { if (my === seq) { loading = false; more = false; } }
+  }
+  const typed = debounce(() => run(true), 140);
+  const change = () => run(true);
+  function reset() { p.q = ''; p.in = 'all'; p.genre = []; p.tag = []; p.lang = []; p.fmt = []; p.author = null; p.avail = false; p.y1 = p.y2 = null; p.libs = ''; p.sort = ''; run(true); }
+  function pickSug(it) {
+    if (it.t === 'author') { p.author = it.a.id; p.q = ''; }
+    else if (it.t === 'genre') { p.genre = [it.g.id]; p.q = ''; }
+    run(true);
+  }
+  const hasMore = $derived(items.length < res.total && !res.capped ? true : items.length < res.total);
+
+  $effect(() => {
+    if (!sentinel) return;
+    const io = new IntersectionObserver((es) => {
+      if (es[0].isIntersecting && !loading && !more && items.length < res.total && items.length > 0) { pageNo += 1; run(false); }
+    }, { rootMargin: '900px' });
+    io.observe(sentinel);
+    return () => io.disconnect();
+  });
+  $effect(() => { if (drawer) document.body.style.overflow = 'hidden'; return () => (document.body.style.overflow = ''); });
+
+  const SORTS = [['', 'Best match / popular'], ['popular', 'Most popular'], ['newest', 'Newest'], ['oldest', 'Oldest'], ['title', 'Title A–Z'], ['author', 'Author A–Z'], ['libraries', 'In most libraries']];
+  const viaNote = $derived({ fuzzy: 'Fuzzy match', 'fts+fuzzy': 'Fuzzy match', isbn: 'ISBN lookup', description: 'Matched in descriptions' }[res.via]);
+  const nFilters = $derived(p.genre.length + p.tag.length + p.lang.length + p.fmt.length + (p.avail ? 1 : 0) + (p.author ? 1 : 0) + (p.y1 ? 1 : 0) + (p.y2 ? 1 : 0));
+  const scopeLabel = $derived(res.filters.scope === 'cards' ? 'your library cards' : res.filters.scope === 'all' ? 'all indexed libraries' : res.filters.slugs.length + ' selected libraries');
+  const tryThese = ['harry poter sorcerer', 'brandon sanderson', '9780316769488', 'author: le guin', 'cozy mystery', 'dune'];
+</script>
+
+<svelte:head><title>{p.q ? p.q + ' — Shelf' : 'Shelf — ebook search across your libraries'}</title></svelte:head>
+
+<section class="mx-auto mb-5 max-w-3xl {dirty ? '' : 'pt-6 text-center'}">
+  {#if !dirty}
+    <h1 class="text-3xl font-bold tracking-tight sm:text-4xl">Every ebook at your libraries, <span class="text-stamp">one search.</span></h1>
+    <p class="mx-auto mt-2 max-w-xl text-ink2">{nf.format(data.stats.books)} ebooks across {data.stats.libraries} libraries. Search by title, author, ISBN or “books like…”.</p>
+  {/if}
+  <div class="{dirty ? '' : 'mt-5'} text-left">
+    <SearchBox bind:this={box} bind:value={p.q} bind:mode={p.in} oninput={typed} onsubmit={change} onpick={pickSug} />
+  </div>
+  {#if !dirty}
+    <div class="mt-3 flex flex-wrap items-center justify-center gap-2 text-xs text-ink2">
+      <span>Try</span>
+      {#each tryThese as t}<button class="chip" onclick={() => { p.q = t; run(true); }}>{t}</button>{/each}
+    </div>
+  {/if}
+</section>
+
+{#if !dirty && facets?.genres}
+  <section class="mx-auto mb-6 max-w-5xl">
+    <div class="flex flex-wrap justify-center gap-2">
+      {#each facets.genres.slice(0, 16) as g}<button class="chip !px-3 !py-1 !text-sm" onclick={() => { p.genre = [g.id]; run(true); }}>{g.name}</button>{/each}
+    </div>
+  </section>
+{/if}
+
+<div class="flex gap-8">
+  <aside class="hidden w-64 shrink-0 lg:block">
+    <div class="sticky top-[4.5rem] max-h-[calc(100dvh-5.5rem)] overflow-y-auto pb-6 pr-2 scroll-thin">
+      <Filters bind:p {facets} sel={res.sel} onchange={change} {libs} />
+    </div>
+  </aside>
+
+  <section class="min-w-0 flex-1" aria-live="polite">
+    <div class="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+      <button class="chip lg:!hidden" onclick={() => (drawer = true)}>
+        <svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M7 12h10M10 18h4"/></svg>Filters{#if nFilters} · {nFilters}{/if}
+      </button>
+      <div class="text-sm text-ink2" data-testid="count">
+        <b class="text-ink tabular-nums">{res.total >= 2500 && res.capped ? '2,500+' : nf.format(res.total)}</b> {res.total === 1 ? 'book' : 'books'}
+        {#if hasQuery}for “{p.q}”{/if} <span class="hidden sm:inline">in {scopeLabel}</span>
+        <span class="ml-1 text-xs opacity-60" title="server time">{Math.round(res.ms)} ms</span>
+      </div>
+      {#if viaNote}<span class="stamp">{viaNote}</span>{/if}
+      <div class="ml-auto flex items-center gap-2 text-sm">
+        <label class="sr-only" for="sort">Sort</label>
+        <select id="sort" bind:value={p.sort} onchange={change} class="field px-2.5 py-1.5 text-sm outline-none">
+          {#each SORTS as [v, l]}<option value={v}>{l}</option>{/each}
+        </select>
+      </div>
+    </div>
+
+    {#if res.via === 'similar' && res.like}
+      <p class="mb-3 text-sm">Books similar to <a class="font-semibold text-stamp underline underline-offset-2" href="/book/{res.like.id}">{res.like.title}</a>{#if res.like.author}{" "}<span class="text-ink2">by {res.like.author}</span>{/if}</p>
+    {/if}
+    {#if res.didYouMean}
+      <p class="mb-3 text-sm">Showing results for <button class="font-semibold text-stamp underline underline-offset-2" onclick={() => { p.q = res.didYouMean; run(true); }}>{res.didYouMean}</button> <span class="text-ink2">(search was “{res.q}”)</span></p>
+    {/if}
+
+    {#if res.sel.author || res.sel.genres.length || res.sel.tags.length || p.lang.length || p.fmt.length || p.avail}
+      <div class="mb-3 flex flex-wrap gap-1.5">
+        {#if res.sel.author}<button class="chip on" onclick={() => { p.author = null; change(); }}>Author: {res.sel.author.name} ✕</button>{/if}
+        {#each res.sel.genres as g}<button class="chip on" onclick={() => { p.genre = p.genre.filter((x) => x !== g.id); change(); }}>{g.name} ✕</button>{/each}
+        {#each res.sel.tags as t}<button class="chip on" onclick={() => { p.tag = p.tag.filter((x) => x !== t.id); change(); }}>{t.name} ✕</button>{/each}
+        {#each p.lang as l}<button class="chip on" onclick={() => { p.lang = p.lang.filter((x) => x !== l); change(); }}>{facets?.languages?.find((x) => x.code === l)?.name || l} ✕</button>{/each}
+        {#each p.fmt as l}<button class="chip on" onclick={() => { p.fmt = p.fmt.filter((x) => x !== l); change(); }}>{facets?.formats?.find((x) => x.code === l)?.name || l} ✕</button>{/each}
+        {#if p.avail}<button class="chip on" onclick={() => { p.avail = false; change(); }}>Available now ✕</button>{/if}
+        <button class="chip" onclick={reset}>Clear all</button>
+      </div>
+    {/if}
+
+    {#if err}<p class="rounded border border-stamp/50 bg-stamp/10 p-3 text-sm">{err}</p>{/if}
+
+    <div class="grid grid-cols-2 gap-x-2 gap-y-3 transition-opacity sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 {loading ? 'opacity-50' : ''}">
+      {#each items as b, i (b.id)}<BookCard book={b} {libs} eager={i < 6} />{/each}
+      {#if more}{#each Array(6) as _}<div class="p-2"><div class="skeleton aspect-[2/3] rounded"></div><div class="skeleton mt-2 h-3 w-4/5 rounded"></div></div>{/each}{/if}
+    </div>
+
+    {#if !items.length && !loading}
+      <div class="mx-auto mt-12 max-w-md text-center">
+        <p class="text-lg font-semibold">No books found</p>
+        <p class="mt-1 text-sm text-ink2">{res.note || 'Try fewer filters or a different spelling.'}</p>
+        {#if res.filters.scope !== 'all'}<button class="btn ghost mt-4" onclick={() => { p.libs = 'all'; change(); }}>Search all {data.stats.libraries} libraries</button>{/if}
+      </div>
+    {/if}
+    <div bind:this={sentinel} class="h-10"></div>
+    {#if items.length && items.length >= res.total}<p class="mt-2 text-center text-xs text-ink2">— end of results —</p>{/if}
+  </section>
+</div>
+
+{#if drawer}
+  <div class="fixed inset-0 z-50 lg:hidden">
+    <button class="absolute inset-0 bg-black/50" aria-label="Close filters" onclick={() => (drawer = false)}></button>
+    <div class="absolute inset-y-0 right-0 flex w-[88%] max-w-sm flex-col bg-paper shadow-2xl">
+      <div class="flex items-center justify-between border-b border-rule px-4 py-3"><b>Filters</b><button class="btn ghost !py-1" onclick={() => (drawer = false)}>Done · {nf.format(res.total)}</button></div>
+      <div class="flex-1 overflow-y-auto p-4"><Filters bind:p {facets} sel={res.sel} onchange={change} {libs} /></div>
+    </div>
+  </div>
+{/if}

@@ -1,0 +1,41 @@
+<script>
+  import '../app.css';
+  import { page } from '$app/state';
+  let { children } = $props();
+  let dark = $state(false);
+  $effect(() => { dark = document.documentElement.dataset.theme === 'dark'; });
+  function toggle() {
+    dark = !dark;
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    localStorage.setItem('theme', dark ? 'dark' : 'light');
+  }
+  const nav = [['/', 'Search'], ['/saved', 'Saved'], ['/libraries', 'Libraries']];
+</script>
+
+<svelte:head><title>Shelf — ebook search across your libraries</title></svelte:head>
+
+<header class="sticky top-0 z-40 border-b border-rule bg-paper/90 backdrop-blur">
+  <div class="mx-auto flex h-14 max-w-[1400px] items-center gap-2 px-3 sm:gap-4 sm:px-4">
+    <a href="/" class="flex items-center gap-2 font-semibold tracking-tight" aria-label="Shelf home">
+      <svg viewBox="0 0 32 32" class="h-7 w-7"><rect width="32" height="32" rx="7" fill="var(--ink)"/><path d="M8 24V9h4v15zM14 24V6h4v18zM20 24V11h4l1 13z" fill="var(--paper)"/><rect x="6" y="24" width="20" height="2" fill="var(--stamp)"/></svg>
+      <span class="hidden text-lg sm:inline">Shelf</span>
+    </a>
+    <nav class="ml-0 sm:ml-2 flex items-center gap-1 text-sm">
+      {#each nav as [href, label]}
+        <a {href} class="rounded-md px-3 py-1.5 transition hover:bg-card {(href === '/' ? page.url.pathname === '/' || page.url.pathname.startsWith('/book') : page.url.pathname.startsWith(href)) ? 'bg-card font-semibold' : 'text-ink2'}">{label}</a>
+      {/each}
+    </nav>
+    <div class="ml-auto flex items-center gap-2">
+      <button onclick={toggle} class="grid h-9 w-9 place-items-center rounded-full border border-rule hover:border-ink" aria-label="Toggle dark mode">
+        {#if dark}<svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        {:else}<svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/></svg>{/if}
+      </button>
+    </div>
+  </div>
+</header>
+
+<main class="mx-auto max-w-[1400px] px-4 pb-24 pt-5">{@render children()}</main>
+
+<footer class="border-t border-rule py-6 text-center text-xs text-ink2">
+  Data from public OverDrive / Libby catalogs. Availability is a crawl snapshot — open a book for live status.
+</footer>

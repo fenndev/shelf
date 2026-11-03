@@ -46,7 +46,7 @@
     <h1 class="mt-1 text-3xl font-bold leading-tight tracking-tight sm:text-4xl" itemprop="name">{b.title}</h1>
     {#if b.subtitle}<p class="mt-1 text-lg text-ink2">{b.subtitle}</p>{/if}
     <p class="mt-2 text-lg">
-      {#each b.authors as a, i}{#if i}<span class="text-ink2">, </span>{/if}<a href="/author/{a.id}" class="font-medium hover:text-stamp hover:underline" itemprop="author" title="Books by {a.name}">{a.name}</a>{#if a.role && a.role !== 'Author'}<span class="text-sm text-ink2"> ({a.role})</span>{/if}{/each}
+      {#each b.authors as a, i (a.id)}{#if i}<span class="text-ink2">{', '}</span>{/if}<a href="/author/{a.id}" class="font-medium hover:text-stamp hover:underline" itemprop="author" title="Books by {a.name}">{a.name}</a>{#if a.role && a.role !== 'Author'}<span class="text-sm text-ink2"> ({a.role})</span>{/if}{/each}
     </p>
     <dl class="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm text-ink2">
       {#if b.publisher}<div><dt class="inline mr-1.5">Publisher</dt><dd class="inline text-ink">{b.publisher}</dd></div>{/if}
@@ -57,7 +57,7 @@
 
     {#if b.genres.length}
       <div class="mt-4 flex flex-wrap gap-1.5">
-        {#each b.genres as g}<a class="chip" href="/?genre={g.id}">{g.name}</a>{/each}
+        {#each b.genres as g (g.id)}<a class="chip" href="/?genre={g.id}">{g.name}</a>{/each}
       </div>
     {/if}
 
@@ -94,9 +94,9 @@
     {#if b.tags.length}
       <h2 class="mb-2 mt-8 text-lg font-semibold">Tags</h2>
       <div class="space-y-1.5 text-sm">
-        {#each Object.entries(Object.groupBy(b.tags, (t) => t.type)) as [type, ts]}
+        {#each Object.entries(Object.groupBy(b.tags, (t) => t.type)) as [type, ts] (type)}
           <div class="flex flex-wrap items-center gap-1.5"><span class="w-20 shrink-0 text-xs text-ink2">{tagTypes[type] || type}</span>
-            {#each ts as t}<a class="chip" href="/?tag={t.id}">{t.name}</a>{/each}</div>
+            {#each ts as t (t.id)}<a class="chip" href="/?tag={t.id}">{t.name}</a>{/each}</div>
         {/each}
       </div>
     {/if}
@@ -106,7 +106,7 @@
 <section class="mt-12">
   <h2 class="mb-3 text-xl font-semibold">Similar to this</h2>
   {#if sim === null}
-    <div class="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">{#each Array(6) as _}<div class="p-2"><div class="skeleton aspect-[2/3] rounded"></div></div>{/each}</div>
+    <div class="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">{#each Array(6) as _, i (i)}<div class="p-2"><div class="skeleton aspect-[2/3] rounded"></div></div>{/each}</div>
   {:else if !sim.items.length}<p class="text-ink2">No similar titles found.</p>
   {:else}
     <div class="grid grid-cols-2 gap-x-2 gap-y-3 sm:grid-cols-4 lg:grid-cols-6">

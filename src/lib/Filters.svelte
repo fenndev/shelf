@@ -50,7 +50,7 @@
     <button class="chip" class:on={scopeKey === 'all'} onclick={() => setScope('all')}>All</button>
   </div>
   <ul class="space-y-0.5">
-    {#each facets?.libraries || libs.map((l) => ({ ...l, n: l.n })) as l}
+    {#each facets?.libraries || libs.map((l) => ({ ...l, n: l.n })) as l (l.id ?? l.slug)}
       <li>
         <label class="flex cursor-pointer items-center gap-2 rounded px-1 py-1 hover:bg-card">
           <input type="checkbox" class="accent-[var(--stamp)]" checked={isLibOn(l)} onchange={() => toggleLib(l.slug)} />

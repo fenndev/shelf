@@ -83,7 +83,7 @@
   {#if !dirty}
     <div class="mt-3 flex flex-wrap items-center justify-center gap-2 text-xs text-ink2">
       <span>Try</span>
-      {#each tryThese as t}<button class="chip" onclick={() => { p.q = t; run(true); }}>{t}</button>{/each}
+      {#each tryThese as t (t)}<button class="chip" onclick={() => { p.q = t; run(true); }}>{t}</button>{/each}
     </div>
   {/if}
 </section>
@@ -91,7 +91,7 @@
 {#if !dirty && facets?.genres}
   <section class="mx-auto mb-6 max-w-5xl">
     <div class="flex flex-wrap justify-center gap-2">
-      {#each facets.genres.slice(0, 16) as g}<button class="chip !px-3 !py-1 !text-sm" onclick={() => { p.genre = [g.id]; run(true); }}>{g.name}</button>{/each}
+      {#each facets.genres.slice(0, 16) as g (g.id)}<button class="chip !px-3 !py-1 !text-sm" onclick={() => { p.genre = [g.id]; run(true); }}>{g.name}</button>{/each}
     </div>
   </section>
 {/if}
@@ -117,7 +117,7 @@
       <div class="ml-auto flex items-center gap-2 text-sm">
         <label class="sr-only" for="sort">Sort</label>
         <select id="sort" bind:value={p.sort} onchange={change} class="field px-2.5 py-1.5 text-sm outline-none">
-          {#each SORTS as [v, l]}<option value={v}>{l}</option>{/each}
+          {#each SORTS as [v, l] (v)}<option value={v}>{l}</option>{/each}
         </select>
       </div>
     </div>
@@ -132,10 +132,10 @@
     {#if res.sel.author || res.sel.genres.length || res.sel.tags.length || p.lang.length || p.fmt.length || p.avail}
       <div class="mb-3 flex flex-wrap gap-1.5">
         {#if res.sel.author}<button class="chip on" onclick={() => { p.author = null; change(); }}>Author: {res.sel.author.name} ✕</button>{/if}
-        {#each res.sel.genres as g}<button class="chip on" onclick={() => { p.genre = p.genre.filter((x) => x !== g.id); change(); }}>{g.name} ✕</button>{/each}
-        {#each res.sel.tags as t}<button class="chip on" onclick={() => { p.tag = p.tag.filter((x) => x !== t.id); change(); }}>{t.name} ✕</button>{/each}
-        {#each p.lang as l}<button class="chip on" onclick={() => { p.lang = p.lang.filter((x) => x !== l); change(); }}>{facets?.languages?.find((x) => x.code === l)?.name || l} ✕</button>{/each}
-        {#each p.fmt as l}<button class="chip on" onclick={() => { p.fmt = p.fmt.filter((x) => x !== l); change(); }}>{facets?.formats?.find((x) => x.code === l)?.name || l} ✕</button>{/each}
+        {#each res.sel.genres as g (g.id)}<button class="chip on" onclick={() => { p.genre = p.genre.filter((x) => x !== g.id); change(); }}>{g.name} ✕</button>{/each}
+        {#each res.sel.tags as t (t.id)}<button class="chip on" onclick={() => { p.tag = p.tag.filter((x) => x !== t.id); change(); }}>{t.name} ✕</button>{/each}
+        {#each p.lang as l (l)}<button class="chip on" onclick={() => { p.lang = p.lang.filter((x) => x !== l); change(); }}>{facets?.languages?.find((x) => x.code === l)?.name || l} ✕</button>{/each}
+        {#each p.fmt as l (l)}<button class="chip on" onclick={() => { p.fmt = p.fmt.filter((x) => x !== l); change(); }}>{facets?.formats?.find((x) => x.code === l)?.name || l} ✕</button>{/each}
         {#if p.avail}<button class="chip on" onclick={() => { p.avail = false; change(); }}>Available now ✕</button>{/if}
         <button class="chip" onclick={reset}>Clear all</button>
       </div>
@@ -145,7 +145,7 @@
 
     <div class="grid grid-cols-2 gap-x-2 gap-y-3 transition-opacity sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 {loading ? 'opacity-50' : ''}">
       {#each items as b, i (b.id)}<BookCard book={b} {libs} eager={i < 6} />{/each}
-      {#if more}{#each Array(6) as _}<div class="p-2"><div class="skeleton aspect-[2/3] rounded"></div><div class="skeleton mt-2 h-3 w-4/5 rounded"></div></div>{/each}{/if}
+      {#if more}{#each Array(6) as _, i (i)}<div class="p-2"><div class="skeleton aspect-[2/3] rounded"></div><div class="skeleton mt-2 h-3 w-4/5 rounded"></div></div>{/each}{/if}
     </div>
 
     {#if !items.length && !loading}

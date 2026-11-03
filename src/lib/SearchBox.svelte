@@ -47,7 +47,7 @@
   </div>
   {#if open && sug && flat.length}
     <div id="sug" role="listbox" class="absolute left-0 right-0 top-full z-30 mt-1.5 overflow-hidden rounded-lg border border-rule bg-card shadow-[var(--shadow)]">
-      {#each flat as it, i}
+      {#each flat as it, i (it.key ?? i)}
         <button role="option" aria-selected={hi === i} type="button" onmousedown={(e) => { e.preventDefault(); pick(it); }} onmouseenter={() => (hi = i)}
           class="flex w-full items-center gap-3 px-3 py-2 text-left {hi === i ? 'bg-paper' : ''}">
           {#if it.t === 'book'}

@@ -21,7 +21,7 @@
       <span class="hidden text-lg sm:inline">Shelf</span>
     </a>
     <nav class="ml-0 sm:ml-2 flex items-center gap-1 text-sm">
-      {#each nav as [href, label]}
+      {#each nav as [href, label] (href)}
         <a {href} class="rounded-md px-3 py-1.5 transition hover:bg-card {(href === '/' ? page.url.pathname === '/' || page.url.pathname.startsWith('/book') || page.url.pathname.startsWith('/author') : page.url.pathname.startsWith(href)) ? 'bg-card font-semibold' : 'text-ink2'}">{label}</a>
       {/each}
     </nav>

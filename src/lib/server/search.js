@@ -1,7 +1,7 @@
 import { q, db, fresh, memo, cache, libraries, libById, totalBooks } from './db.js';
 import { similarBooks } from './similar.js';
 import { getCSR, tally, topN } from './csr.js';
-import { words, fold, dl, isbn13, isbnDigits, isbn13Ok, isbn10Ok, isbn13Check, coverUrl, titleKey } from './util.js';
+import { sameAuthorish, words, fold, dl, isbn13, isbnDigits, isbn13Ok, isbn10Ok, isbn13Check, coverUrl, titleKey } from './util.js';
 
 const COLS = 'b.id,b.title,b.subtitle,b.author,b.series,b.pub_date,b.lang,b.cov,b.rid,b.color,b.pop,b.n_libs,b.lib_mask,b.avail_mask,b.fmt_mask,b.isbn,b.author_id,b.series_id,b.series_pos';
 const SORTS = {
@@ -135,8 +135,8 @@ function isbnLookup(raw, max = 24) {
     const ids = fn();
     if (!ids.length) continue;
     const note = kind === 'fixed'
-      ? `“${d}” is not a valid ISBN (the check digit is wrong). Showing ISBN ${val}, the closest valid number.`
-      : `“${d}” is not a complete ISBN. Showing ${ids.length === max ? 'the first ' : ''}${ids.length} ${ids.length === 1 ? 'book' : 'books'} whose ISBN starts with ${val}.`;
+      ? `“${d}” is not a valid ISBN (the check digit is wrong). The closest valid number is ${val}.`
+      : `“${d}” is not a complete ISBN. ${ids.length === max ? 'At least ' : ''}${ids.length} ${ids.length === 1 ? 'book has an ISBN' : 'books have an ISBN'} starting with ${val}.`;
     return { ids, isbn: kind === 'fixed' ? val : null, kind, note };
   }
   return { ids: [], isbn: null, kind: 'none', note: d.length >= 10 ? `“${d}” is not a valid ISBN (check digit mismatch) and no book matches it. Check the number on the back cover.` : `“${d}” looks like part of an ISBN, but no book's ISBN starts with it.` };
@@ -511,8 +511,13 @@ export function search(sp, { mode = 'all' } = {}) {
   if (sort === 'relevance') rows.sort((a, b) => b.score - a.score);
   else sortRows(rows, sort);
   // collapse other editions of the same title by the same author in the same language ("frankenstein" had 7 in the first 48); the best-ranked one stays
-  { const seen = new Set(); let w = 0;
-    for (const r of rows) { const k = titleKey(r.title) + '|' + r.lang + '|' + (r.author || '').toLowerCase(); if (k.length > 6 && seen.has(k)) continue; seen.add(k); rows[w++] = r; }
+  { const seen = new Map(); let w = 0;
+    for (const r of rows) {
+      const k = titleKey(r.title) + '|' + r.lang;
+      const list = seen.get(k) || [];
+      if (k.length > 6 && list.some((a) => sameAuthorish(a, r.author))) continue;       // also spelling variants: "Mary W. Shelley" / "Mary Shelly"
+      list.push(r.author); seen.set(k, list); rows[w++] = r;
+    }
     if (w < rows.length) { res.merged = rows.length - w; rows.length = w; } }
   res.total = rows.length; res.capped = ids.length >= CAP;
   res.sort = sort;
@@ -556,6 +561,22 @@ function browse(res, f, fs, t0) {
 }
 
 /* ------------------------------------------------------------------ suggestions */
+/** authors (3+ books) whose name has a near-spelling of every query word; best-known first */
+function fuzzyAuthors(ws) {
+  const list = memo('author-words', () => q('SELECT id, name, n FROM author WHERE n >= 3 ORDER BY n DESC').all().map((a) => ({ ...a, w: wordsA(a.name) })));
+  const out = [];
+  for (const a of list) {
+    let sum = 0;
+    for (let i = 0; i < ws.length; i++) {
+      let best = 0;
+      for (const w of a.w) { const sc = tokenSim(ws[i], w, i === ws.length - 1); if (sc > best) best = sc; if (best === 1) break; }
+      if (best < 0.7) { sum = -1; break; }
+      sum += best;
+    }
+    if (sum > 0) { out.push({ id: a.id, name: a.name, n: a.n, s: sum / ws.length + Math.min(0.2, a.n / 5000) }); }
+  }
+  return out.sort((x, y) => y.s - x.s).slice(0, 4).map(({ s, ...r }) => r);
+}
 export function suggest(raw, limit = 6) {
   fresh();
   const t0 = performance.now();
@@ -599,6 +620,16 @@ export function suggest(raw, limit = 6) {
       const ids = q('SELECT rowid AS id FROM fts_author WHERE fts_author MATCH ? LIMIT 80').all(m).map((r) => r.id);
       if (ids.length) out.authors = db().prepare(`SELECT id, name, n FROM author WHERE id IN (${ID_LIST}) ORDER BY n DESC LIMIT 4`).all(JSON.stringify(ids));
     } catch {}
+    if (!out.authors.length && ws.length <= 3 && ws.join('').length >= 4) {         // typo in a name ("tolkein"): fuzzy-match author words
+      const near = fuzzyAuthors(ws);
+      if (near.length) {
+        out.authors = near;
+        if (!out.confident || (out.top?.tmin ?? 0) < 0.9) {                           // the title matches are look-alikes; show the author's best-known books instead
+          const top = db().prepare(`SELECT ${COLS} FROM book b WHERE b.author_id=? AND b.lang='en' ORDER BY b.pop DESC, b.n_libs DESC LIMIT ?`).all(near[0].id, limit);
+          if (top.length) out.books = top.map(card);
+        }
+      }
+    }
   }
   const tl = fold(text);
   out.genres = memo('subjects', () => q('SELECT id, name, n FROM subject ORDER BY n DESC').all()).filter((s) => fold(s.name).includes(tl)).slice(0, 3);

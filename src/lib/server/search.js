@@ -1,7 +1,7 @@
 import { q, db, fresh, memo, cache, libraries, libById, totalBooks } from './db.js';
 import { similarBooks } from './similar.js';
 import { getCSR, tally, topN } from './csr.js';
-import { words, fold, dl, isbn13, looksLikeIsbn, coverUrl } from './util.js';
+import { words, fold, dl, isbn13, isbnDigits, isbn13Ok, isbn10Ok, isbn13Check, coverUrl, titleKey } from './util.js';
 
 const COLS = 'b.id,b.title,b.subtitle,b.author,b.series,b.pub_date,b.lang,b.cov,b.rid,b.color,b.pop,b.n_libs,b.lib_mask,b.avail_mask,b.fmt_mask,b.isbn,b.author_id,b.series_id,b.series_pos';
 const SORTS = {
@@ -112,23 +112,58 @@ export function card(r) {
   };
 }
 
+/* ------------------------------------------------------------------ ISBN */
+/** ISBN-shaped query -> {ids, isbn, kind: exact|fixed|prefix|none, note}.  A valid ISBN-10/13 is looked up as is; a bad check digit is
+ *  repaired when that finds a book, and a short number (a prefix, or an ISBN-10 without its check digit) lists the books it starts. */
+function isbnLookup(raw, max = 24) {
+  const d = isbnDigits(raw);
+  if (!d) return null;
+  const exact = (i) => q('SELECT book_id FROM isbn WHERE isbn=?').all(i).map((r) => r.book_id);
+  const prefix = (p) => q('SELECT i.book_id FROM isbn i JOIN book b ON b.id=i.book_id WHERE i.isbn >= ? AND i.isbn < ? GROUP BY i.book_id ORDER BY b.pop DESC LIMIT ?').all(p, p + '\uffff', max).map((r) => r.book_id);
+  if ((d.length === 13 && isbn13Ok(d)) || (d.length === 10 && isbn10Ok(d))) {
+    const i13 = isbn13(d), ids = exact(i13);
+    return { ids, isbn: i13, kind: 'exact', note: ids.length ? null : `No book with ISBN ${i13} in the indexed libraries.` };
+  }
+  const tries = [];
+  if (d.length === 13) { const f = d.slice(0, 12) + isbn13Check(d.slice(0, 12)); tries.push(['fixed', () => exact(f), f], ['prefix', () => prefix(d.slice(0, 12)), d.slice(0, 12)]); }
+  else {
+    if (/^97[89]/.test(d) && d.length >= 9) tries.push(['prefix', () => prefix(d), d]);
+    if (d.length === 10) { const f = isbn13(d); tries.push(['fixed', () => exact(f), f]); }
+    if (d.length === 9 || d.length === 10) tries.push(['prefix', () => prefix('978' + d.slice(0, 9)), '978' + d.slice(0, 9)]);
+  }
+  for (const [kind, fn, val] of tries) {
+    const ids = fn();
+    if (!ids.length) continue;
+    const note = kind === 'fixed'
+      ? `“${d}” is not a valid ISBN (the check digit is wrong). Showing ISBN ${val}, the closest valid number.`
+      : `“${d}” is not a complete ISBN. Showing ${ids.length === max ? 'the first ' : ''}${ids.length} ${ids.length === 1 ? 'book' : 'books'} whose ISBN starts with ${val}.`;
+    return { ids, isbn: kind === 'fixed' ? val : null, kind, note };
+  }
+  return { ids: [], isbn: null, kind: 'none', note: d.length >= 10 ? `“${d}” is not a valid ISBN (check digit mismatch) and no book matches it. Check the number on the back cover.` : `“${d}” looks like part of an ISBN, but no book's ISBN starts with it.` };
+}
+
 /* ------------------------------------------------------------------ spelling + match building */
+/** words() that glues apostrophes ("Ender's" -> "enders") so a typed "enders game" and the title agree */
+const wordsA = (s) => words((s || '').replace(/['’‘`]/g, ''));
+const STOPW = new Set(['the', 'a', 'an', 'of', 'and', 'or', 'on', 'in', 'to', 'for', 'at', 'by', 'is', 'it', 'my', 'with', 'from', 'i']);
+
 function termInfo(t) {
   return memo('t:' + t, () => q('SELECT id, df FROM term WHERE term=?').get(t) || null);
 }
 function corrections(t) {
   return memo('c:' + t, () => {
-    if (t.length < 4) return [];
+    if (t.length < 3) return [];
     const dels = new Set([t]);
     for (let i = 0; i < t.length; i++) dels.add(t.slice(0, i) + t.slice(i + 1));
     const arr = [...dels];
     const rows = db().prepare(`SELECT DISTINCT tm.term, tm.df FROM spell s JOIN term tm ON tm.id=s.term_id WHERE s.del IN (${arr.map(() => '?').join(',')})`).all(...arr);
     const maxd = t.length >= 9 ? 2 : 1;
+    const short = t.length === 3;                       // 3-letter typos ("grl"): one edit, same first letter, common words only
     const out = [];
     for (const r of rows) {
       if (r.term === t) continue;
       const d = dl(t, r.term, maxd);
-      if (d <= maxd && (d === 1 || r.term[0] === t[0])) out.push({ term: r.term, df: r.df, d });
+      if (d <= maxd && (d === 1 || r.term[0] === t[0]) && (!short || (r.term[0] === t[0] && r.df >= 200))) out.push({ term: r.term, df: r.df, d });
     }
     out.sort((a, b) => a.d - b.d || b.df - a.df);
     return out.slice(0, 4);
@@ -175,7 +210,7 @@ function buildMatch(pq) {
   let gi = 0;
   for (const g of pq.groups) {
     if (g.field === 'desc') continue;
-    const ws = words(g.text).filter((w) => w.length > 1 || /\d/.test(w));
+    const ws = wordsA(g.text).filter((w) => w.length > 1 || /\d/.test(w));
     if (!ws.length) continue;
     const isLast = gi === pq.groups.length - 1 || false;
     gi++;
@@ -191,9 +226,10 @@ function buildMatch(pq) {
       const alts = [];
       const exactOk = df >= 3;
       if (df > 0) alts.push(qt(x.w));
+      if (x.w.length >= 4 && x.w.endsWith('s') && !/\d/.test(x.w)) alts.push(qt(x.w.slice(0, -1) + ' s'));   // enders -> "ender s" (the FTS tokenizer splits Ender's)
       if (last && x.w.length >= 2 && (x.w.length >= 3 || df === 0 || ws.length === 1)) alts.push(qt(x.w) + '*');
       let cor = [];
-      if (!exactOk && !(last && prefixCount(x.w) >= 3)) cor = corrections(x.w);
+      if (!exactOk && !(last && df > 0 && prefixCount(x.w) >= 3)) cor = corrections(x.w);   // a typed-so-far word that is not itself a word may still be a typo
       if (cor.length > 1 && ti.length > 1) {
         // choose between equally-plausible spellings by how well they co-occur with the other (known) words
         const others = ti.filter((o) => o !== x).map((o) => (o.info && o.info.df >= 3 ? o.w : (corrections(o.w)[0] || {}).term)).filter(Boolean).map(qt);
@@ -240,31 +276,38 @@ function trigramCandidates(rawq, limit = 400) {
 function tokenSim(t, cand, last) {
   if (t === cand) return 1;
   if (last && cand.startsWith(t)) return 0.92;
-  if (t.length >= 4 && Math.abs(t.length - cand.length) <= 2) {
-    const d = dl(t, cand, 2);
-    if (d <= 2) return 1 - d / Math.max(t.length, cand.length) - 0.05;
+  if (t.length >= 3 && Math.abs(t.length - cand.length) <= 2) {
+    const d = dl(t, cand, t.length >= 4 ? 2 : 1);
+    if (d <= (t.length >= 4 ? 2 : 1)) return Math.max(0, 1 - d / Math.max(t.length, cand.length) - 0.05 - (t[0] !== cand[0] ? 0.12 : 0));   // a wrong first letter is a rarer typo
   }
   return 0;
 }
+/** scores every row; also leaves r.tmin (weakest content word of the query) and r.tsim (mean) for the confidence test */
 function rank(rows, scores, qw, nlib) {
   const maxS = Math.max(1e-9, ...rows.map((r) => scores.get(r.id) || 0));
   const qj = qw.join(' ');
   for (const r of rows) {
-    const tw = words(`${r.title} ${r.subtitle || ''}`), aw = words(r.author || ''), sw = words(r.series || '');
-    let sum = 0;
+    const tw = wordsA(`${r.title} ${r.subtitle || ''}`), aw = wordsA(r.author || ''), sw = wordsA(r.series || '');
+    let sum = 0, min = 1, content = 0;
+    const used = new Set();
     qw.forEach((t, i) => {
       const last = i === qw.length - 1;
       let best = 0;
-      for (const w of tw) { const s = tokenSim(t, w, last); if (s > best) best = s; if (best === 1) break; }
+      for (const w of tw) { const s = tokenSim(t, w, last); if (s > best) { best = s; if (s >= 0.7) used.add(w); } if (best === 1) break; }
       if (best < 1) for (const w of aw) { const s = 0.9 * tokenSim(t, w, last); if (s > best) best = s; }
       if (best < 1) for (const w of sw) { const s = 0.7 * tokenSim(t, w, last); if (s > best) best = s; }
       sum += best;
+      if (!STOPW.has(t) || qw.length === 1) { content++; if (best < min) min = best; }
     });
-    const tsim = qw.length ? sum / qw.length : 0;
-    const tj = words(r.title).join(' ');
+    r.tsim = qw.length ? sum / qw.length : 0;
+    r.tmin = content ? min : r.tsim;
+    // how much of the title the query accounts for ("Educated" beats "How to Educate a Citizen" for "educatd")
+    const tc = wordsA(r.title).filter((w) => !STOPW.has(w));
+    const cover = tc.length ? tc.filter((w) => used.has(w)).length / tc.length : 0;
+    const tj = wordsA(r.title).join(' ');
     let bonus = 0;
     if (tj === qj) bonus = 0.35; else if (tj.startsWith(qj)) bonus = 0.18; else if (tj.includes(qj)) bonus = 0.08;
-    r.score = 0.30 * ((scores.get(r.id) || 0) / maxS) + 0.46 * tsim + 0.14 * Math.min(1, r.pop / 1500) + 0.04 * (r.n_libs / Math.max(1, nlib)) + bonus;
+    r.score = 0.30 * ((scores.get(r.id) || 0) / maxS) + 0.46 * r.tsim + 0.10 * cover + 0.14 * Math.min(1, r.pop / 1500) + 0.04 * (r.n_libs / Math.max(1, nlib)) + bonus;
   }
 }
 
@@ -378,15 +421,13 @@ export function search(sp, { mode = 'all' } = {}) {
   const nlib = Math.max(1, libraries().length);
 
   // ---- ISBN
-  const isbnRaw = looksLikeIsbn(raw);
-  if (isbnRaw) {
-    const i13 = isbn13(isbnRaw);
-    const ids = q('SELECT book_id FROM isbn WHERE isbn=?').all(i13).map((r) => r.book_id);
-    res.via = 'isbn'; res.isbn = i13;
-    const rows = ids.length ? db().prepare(`SELECT ${COLS} FROM book b WHERE b.id IN (${ID_LIST})`).all(JSON.stringify(ids)) : [];
+  const ib = isbnLookup(raw);
+  if (ib) {
+    const rows = ib.ids.length ? db().prepare(`SELECT ${COLS} FROM book b WHERE b.id IN (${ID_LIST})`).all(JSON.stringify(ib.ids)) : [];
+    res.via = 'isbn'; res.isbn = ib.isbn; res.isbnKind = ib.kind;
     res.items = rows.map(card); res.total = rows.length;
     res.facets = null; res.ms = performance.now() - t0;
-    if (!rows.length) res.note = `No book with ISBN ${i13} in the indexed libraries.`;
+    if (ib.note) res.note = ib.note;
     return res;
   }
 
@@ -397,8 +438,8 @@ export function search(sp, { mode = 'all' } = {}) {
     const by = /^(.+?)\s+by\s+(.+)$/i.exec(want);
     if (by) { want = by[1]; hint = words(by[2]); }
     let hit = null;
-    const isb = looksLikeIsbn(want);
-    if (isb) { const r = q('SELECT book_id FROM isbn WHERE isbn=?').get(isbn13(isb)); if (r) hit = { id: r.book_id }; }
+    const isb = isbnLookup(want, 1);
+    if (isb) { if (isb.ids.length) hit = { id: isb.ids[0] }; }
     else {
       const sp2 = new URLSearchParams(); sp2.set('q', want); sp2.set('in', 'title'); sp2.set('libs', 'all'); sp2.set('per', '6');
       const items = search(sp2).items;
@@ -463,11 +504,16 @@ export function search(sp, { mode = 'all' } = {}) {
   const ids = [...cand.keys()];
   if (!ids.length) { res.facets = null; res.ms = performance.now() - t0; return res; }
   const rows = db().prepare(`SELECT ${COLS} FROM book b WHERE b.id IN (${ID_LIST})${fs2.where}`).all(JSON.stringify(ids), ...fs2.params);
-  const qw = info.all.length ? info.all : words(raw);
+  const qw = info.all.length ? info.all : wordsA(raw);
   rank(rows, cand, qw, nlib);
+  if (rows.length && /fuzzy/.test(res.via) && Math.max(...rows.map((r) => r.tmin)) < 0.5) res.weak = true;   // only trigram look-alikes, nothing really matches
   const sort = f.sort && f.sort !== 'relevance' ? f.sort : 'relevance';
   if (sort === 'relevance') rows.sort((a, b) => b.score - a.score);
   else sortRows(rows, sort);
+  // collapse other editions of the same title by the same author in the same language ("frankenstein" had 7 in the first 48); the best-ranked one stays
+  { const seen = new Set(); let w = 0;
+    for (const r of rows) { const k = titleKey(r.title) + '|' + r.lang + '|' + (r.author || '').toLowerCase(); if (k.length > 6 && seen.has(k)) continue; seen.add(k); rows[w++] = r; }
+    if (w < rows.length) { res.merged = rows.length - w; rows.length = w; } }
   res.total = rows.length; res.capped = ids.length >= CAP;
   res.sort = sort;
   const start = (f.page - 1) * f.per;
@@ -516,23 +562,35 @@ export function suggest(raw, limit = 6) {
   const text = (raw || '').trim();
   const out = { q: text, books: [], authors: [], genres: [], ms: 0 };
   if (text.length < 2) return out;
-  const isbn = looksLikeIsbn(text);
-  if (isbn) {
-    const ids = q('SELECT book_id FROM isbn WHERE isbn=?').all(isbn13(isbn)).map((r) => r.book_id);
-    if (ids.length) out.books = db().prepare(`SELECT ${COLS} FROM book b WHERE b.id IN (${ID_LIST})`).all(JSON.stringify(ids)).map(card);
+  const ib = isbnLookup(text, limit);
+  if (ib) {
+    if (ib.ids.length) out.books = db().prepare(`SELECT ${COLS} FROM book b WHERE b.id IN (${ID_LIST})`).all(JSON.stringify(ib.ids.slice(0, limit))).map(card);
+    out.confident = ib.kind === 'exact' && out.books.length > 0; out.note = ib.note || null;
     out.ms = performance.now() - t0; return out;
   }
   const pq = parseQuery(text, 'all');
   const info = buildMatch(pq);
   const cand = new Map();
-  if (info.match) try { for (const r of q('SELECT rowid AS id, bm25(fts_book, 10, 4, 8, 6, 1) AS s FROM fts_book WHERE fts_book MATCH ? ORDER BY s LIMIT 150').all(info.match)) cand.set(r.id, -r.s); } catch {}
-  if (cand.size < 3) for (const r of trigramCandidates(text, 60)) cand.set(r.id, -r.s * 0.6);
-  if (cand.size) {
+  if (info.match) try { for (const r of q('SELECT rowid AS id, bm25(fts_book, 10, 4, 8, 6, 1) AS s FROM fts_book WHERE fts_book MATCH ? ORDER BY s LIMIT 400').all(info.match)) cand.set(r.id, -r.s); } catch {}
+  const qw = info.all.length ? info.all : wordsA(text);
+  const score = () => {
+    if (!cand.size) return [];
     const rows = db().prepare(`SELECT ${COLS} FROM book b WHERE b.id IN (${ID_LIST})`).all(JSON.stringify([...cand.keys()]));
-    rank(rows, cand, info.all.length ? info.all : words(text), libraries().length);
-    rows.sort((a, b) => b.score - a.score);
-    out.books = rows.slice(0, limit).map(card);
+    rank(rows, cand, qw, libraries().length);
+    return rows.sort((a, b) => b.score - a.score);
+  };
+  if (cand.size < 3) for (const r of trigramCandidates(text, 60)) cand.set(r.id, -r.s * 0.6);
+  let rows = score();
+  if (cand.size && rows[0] && rows[0].tmin < 0.65) {                 // nothing close by words: widen with trigram look-alikes and rank again
+    let added = 0;
+    for (const r of trigramCandidates(info.all.join(' ') || text, 300)) if (!cand.has(r.id)) { cand.set(r.id, -r.s * 0.6); added++; }
+    if (added) rows = score();
   }
+  if (rows.length) {
+    out.books = rows.slice(0, limit).map(card);
+    out.top = { tmin: +rows[0].tmin.toFixed(2), tsim: +rows[0].tsim.toFixed(2) };
+    out.confident = rows[0].tmin >= 0.65;
+  } else out.confident = false;
   // authors
   const ws = words(text).filter((w) => w.length > 1);
   if (ws.length) {

@@ -114,6 +114,38 @@ const hasCol = (c) => (SCOLS ??= new Set(db().pragma('table_info(book)').map((x)
 
 const jac = (a, set) => { if (!a || !a.length || !set.size) return 0; let i = 0; for (const x of a) if (set.has(x)) i++; return i / (a.length + set.size - i); };
 const ID_LIST = 'SELECT value FROM json_each(?)';
+const GENERIC_NAME = /\b(guides?|notes|dummies|idiot|literature|classics?|library|eyewitness|handbooks?|companions?|readers?|for beginners|quick ?review|made easy)\b/i;
+/** A "series" that is really a publisher's line or a family of study guides (CliffsNotes, Exploring Literature, Idiot's Guides):
+ *  its members are about unrelated things, so being in it says nothing about similarity.  Generic = a guide-like name,
+ *  or (3+ books and) mostly different authors. */
+function isGenericSeries(seriesId, name) {
+  if (!seriesId) return false;
+  return memo(`gseries:${seriesId}`, () => {
+    const r = q("SELECT count(*) n, count(DISTINCT ba.author_id) a FROM book b LEFT JOIN book_author ba ON ba.book_id=b.id AND ba.role='Author' WHERE b.series_id=?").get(seriesId);
+    if (r.n >= 3 && r.a / r.n >= 0.6) return true;
+    return r.n >= 3 && GENERIC_NAME.test(name || '') && r.a >= 2;
+  });
+}
+/** another edition of the seed under a slightly different title (Hobbit / Hobbitus Ille): a >=5-letter title word within 2 edits of one of
+ *  the seed's words, sharing its first 4 letters, while not being the same word */
+function nearTwin(seedWords, title) {
+  for (const w of title) for (const t of seedWords) {
+    if (w === t || w.length < 5 || t.length < 5 || w.slice(0, 4) !== t.slice(0, 4)) continue;
+    if (Math.abs(w.length - t.length) <= 3 && (w.startsWith(t) || t.startsWith(w) || editLe2(w, t))) return true;
+  }
+  return false;
+}
+function editLe2(a, b) {
+  if (Math.abs(a.length - b.length) > 2) return false;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i]; let m = i;
+    for (let j = 1; j <= b.length; j++) { const v = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); cur.push(v); if (v < m) m = v; }
+    if (m > 2) return false; prev = cur;
+  }
+  return prev[b.length] <= 2;
+}
+const tw = (t) => (t || '').toLowerCase().replace(/['’]/g, '').split(/[^\p{L}\p{N}]+/u).filter((x) => x.length > 1);
 
 /**
  * @param id    seed book id
@@ -135,14 +167,18 @@ function computeSimilar(id, filt, limit, { COLS, card, filterSql }) {
   const note = (b, r) => { const a = why.get(b) || why.set(b, []).get(b); if (!a.includes(r)) a.push(r); };
 
   // same series / same author candidates (their cosine is computed against the seed so they still compete on similarity)
-  const seriesIds = base.series_id ? q('SELECT id FROM book WHERE series_id=? AND id!=? LIMIT 80').all(base.series_id, id).map((r) => r.id)
+  const generic = isGenericSeries(base.series_id, base.series);
+  const seriesIds = generic ? [] : base.series_id ? q('SELECT id FROM book WHERE series_id=? AND id!=? LIMIT 80').all(base.series_id, id).map((r) => r.id)
     : base.series ? q('SELECT id FROM book WHERE series=? AND id!=? LIMIT 80').all(base.series, id).map((r) => r.id) : [];
   const authorIds = new Set();
-  const authors = q('SELECT author_id FROM book_author WHERE book_id=?').all(id).map((r) => r.author_id);
-  for (const a of authors) for (const r of q('SELECT book_id FROM book_author WHERE author_id=? LIMIT 80').all(a)) if (r.book_id !== id) authorIds.add(r.book_id);
+  // only people credited as author count: a foreword writer or illustrator is not "the same author" (Cosmos / Neil deGrasse Tyson)
+  let authors = q("SELECT author_id FROM book_author WHERE book_id=? AND role='Author'").all(id).map((r) => r.author_id);
+  if (!authors.length) authors = q('SELECT author_id FROM book_author WHERE book_id=?').all(id).map((r) => r.author_id);
+  for (const a of authors) for (const r of q("SELECT book_id FROM book_author WHERE author_id=? AND role='Author' LIMIT 80").all(a)) if (r.book_id !== id) authorIds.add(r.book_id);
+  let qq = null;
   if (row >= 0) {
     const sibs = (seriesIds.length ? seriesIds : [...authorIds].slice(0, 6)).slice(0, 12).map((b) => rowOf(ix, b)).filter((r) => r >= 0);
-    const qq = queryVec(ix, row, sibs, seriesIds.length ? 1.5 : 0.5);
+    qq = queryVec(ix, row, sibs, seriesIds.length ? 1.5 : 0.5);
     for (const c of scan(ix, mk, qq.v, qq.n, row, Math.max(300, limit * 6), filt.mask, langCode)) cos.set(ix.ids[c.row], c.cos);
   }
   const dot = (r2) => {
@@ -164,6 +200,43 @@ function computeSimilar(id, filt, limit, { COLS, card, filterSql }) {
     if (rare) for (const r of q('SELECT b.id FROM book_tags t JOIN book b ON b.id=t.book_id WHERE t.tag_id=? ORDER BY b.pop DESC LIMIT 300').all(rare.id)) if (r.id !== id && !cos.has(r.id)) cos.set(r.id, 0);
   }
 
+  // pool B: the popular books of the seed's own shelf.  Embedding neighbours skew to obscure public-domain titles (the SVD space
+  // rewards rare vocabulary), so also pull the best-known same-language books under the seed's BISAC "profile" headings and let
+  // popularity (copies/holds across libraries) act as a prior.  The two ranked lists are fused below.
+  const poolB = new Map();
+  if (row >= 0) {
+    const mates = seriesIds.length ? db().prepare(`SELECT id FROM book WHERE id IN (${ID_LIST}) AND lang IS ? ORDER BY pop DESC LIMIT 11`).all(JSON.stringify(seriesIds), base.lang).map((r) => r.id) : [];
+    const group = [id, ...mates];
+    const need = Math.max(1, Math.ceil(group.length * 0.25));
+    // the shelf = BISAC genre path shared by the seed and its (same-language) series-mates, audience-neutral: "Fantasy / Epic" covers
+    // Fiction, Young Adult Fiction and Juvenile Fiction (The Hobbit is only catalogued as Young Adult)
+    const cnt = new Map();
+    const perBook = new Map();
+    for (const r of db().prepare(`SELECT bt.book_id, t.name FROM book_tags bt JOIN tag t ON t.id=bt.tag_id WHERE t.type='bisac' AND t.n < 30000 AND bt.book_id IN (${ID_LIST})`).all(JSON.stringify(group))) {
+      const parts = r.name.split(' / '), suf = parts.length > 1 ? parts.slice(1).join(' / ') : r.name;
+      (perBook.get(r.book_id) || perBook.set(r.book_id, new Set()).get(r.book_id)).add(suf);
+    }
+    for (const set of perBook.values()) for (const suf of set) cnt.set(suf, (cnt.get(suf) || 0) + 1);
+    const ranked = [...cnt].filter(([, c]) => c >= need).sort((x, y) => y[1] - x[1]);
+    const sufs = ranked.filter(([, c]) => c >= 0.75 * ranked[0][1]).slice(0, 2).map(([x]) => x);
+    let tagIds = [];
+    for (const suf of [...new Set(sufs.flatMap((x) => (x.includes(' / ') && !x.endsWith(' / General') ? [x, x.split(' / ')[0] + ' / General'] : [x])))]) tagIds.push(...db().prepare("SELECT id FROM tag WHERE type='bisac' AND n < 60000 AND (name = ? OR name LIKE ?)").all(suf, '% / ' + suf).map((r) => r.id));
+    if (process.env.SIMDEBUG) console.error('GROUP', group.length, need, 'SHELF', sufs.join(' ; '), tagIds.length);
+    let table = 'book_tags', col = 'tag_id';
+    if (!tagIds.length) {                                     // no usable BISAC: use the two most specific subjects
+      table = 'book_subject'; col = 'subject_id';
+      tagIds = db().prepare('SELECT s.id FROM book_subject bs JOIN subject s ON s.id=bs.subject_id WHERE bs.book_id=? AND s.n BETWEEN 300 AND 100000 ORDER BY s.n ASC LIMIT 2').all(id).map((r) => r.id);
+    }
+    const sqlP = `SELECT b.id, b.pop FROM ${table} t JOIN book b ON b.id=t.book_id WHERE t.${col} IN (${ID_LIST}) AND b.lang IS ? AND b.id!=? ${filt.mask > 0 ? 'AND (b.lib_mask & ?) != 0' : ''} GROUP BY b.id ORDER BY b.pop DESC LIMIT 400`;
+    const qv = qq.v, qn = qq.n;
+    if (tagIds.length) for (const r of db().prepare(sqlP).all(JSON.stringify(tagIds), base.lang, id, ...(filt.mask > 0 ? [filt.mask] : []))) {
+      const r2 = rowOf(ix, r.id); if (r2 < 0 || poolB.has(r.id)) continue;
+      let sdot = 0; const o2 = r2 * D; for (let j = 0; j < D; j++) sdot += qv[j] * ix.E[o2 + j];
+      const c = sdot / (qn * ix.norm[r2]);
+      if (c >= 0.05) { poolB.set(r.id, { cos: c, pop: r.pop || 0 }); if (!cos.has(r.id)) cos.set(r.id, c); }
+    }
+  }
+
   const ids = [...cos.keys()];
   if (!ids.length) return { base: card(base), items: [], ms: performance.now() - t0 };
   const fs = filterSql({ ...filt, genre: [], tag: [], author: null, y1: null, y2: null });
@@ -172,23 +245,32 @@ function computeSimilar(id, filt, limit, { COLS, card, filterSql }) {
   const sj = new Map(), bt = new Map(), au = new Map();
   for (const r of db().prepare(`SELECT book_id, subject_id FROM book_subject WHERE book_id IN (${ID_LIST})`).all(jj)) (sj.get(r.book_id) || sj.set(r.book_id, []).get(r.book_id)).push(r.subject_id);
   for (const r of db().prepare(`SELECT bt.book_id, bt.tag_id FROM book_tags bt JOIN tag t ON t.id=bt.tag_id WHERE t.type='bisac' AND bt.book_id IN (${ID_LIST})`).all(jj)) (bt.get(r.book_id) || bt.set(r.book_id, []).get(r.book_id)).push(r.tag_id);
-  for (const r of db().prepare(`SELECT book_id, author_id FROM book_author WHERE book_id IN (${ID_LIST})`).all(jj)) (au.get(r.book_id) || au.set(r.book_id, []).get(r.book_id)).push(r.author_id);
+  for (const r of db().prepare(`SELECT book_id, author_id FROM book_author WHERE role='Author' AND book_id IN (${ID_LIST})`).all(jj)) (au.get(r.book_id) || au.set(r.book_id, []).get(r.book_id)).push(r.author_id);
 
-  const seedKey = titleKey(base.title);
+  const seedKey = titleKey(base.title), seedWords = tw(base.title);
   const seedAuthors = new Set(authors);
   const cands = [];
   for (const r of rows) {
     const key = titleKey(r.title);
     if (key && key === seedKey) continue;                                   // another edition / translation of the seed itself
     const js = jac(sj.get(r.id), subj), jb = jac(bt.get(r.id), bisac);
-    const sameSeries = base.series_id ? r.series_id === base.series_id : (!!base.series && r.series === base.series);
+    const sameSeries = !generic && (base.series_id ? r.series_id === base.series_id : (!!base.series && r.series === base.series));
     const sameAuthor = (au.get(r.id) || []).some((a) => seedAuthors.has(a));
+    if (sameAuthor && nearTwin(seedWords, tw(r.title))) continue;            // same author, same title in another language/edition (Hobbitus Ille)
     const c = cos.get(r.id) ?? 0;
-    r.score = c + 0.12 * js + 0.12 * jb + (sameSeries ? 0.12 : 0) + (sameAuthor ? 0.06 : 0) + 0.015 * Math.log10(1 + Math.max(0, r.pop || 0));
+    r.score = c + 0.12 * js + 0.12 * jb + (sameSeries ? 0.12 : 0) + (sameAuthor ? 0.06 : 0) + 0.015 * Math.log10(1 + Math.max(0, r.pop || 0)) + 0.10 * Math.min(1, Math.max(0, r.pop || 0) / 1100);   // popularity prior: lets well-known books beat obscure look-alikes
     r.key = key; r.sameSeries = sameSeries; r.sameAuthor = sameAuthor; r.cos = c; r.js = js; r.jb = jb;
     cands.push(r);
   }
+  // fuse two ranked lists (reciprocal rank): A = content score, B = popular books of the seed's shelf ordered by popularity prior + cosine
   cands.sort((a, b) => b.score - a.score);
+  cands.forEach((r, i) => { r.rA = i; });
+  const bl = cands.filter((r) => poolB.has(r.id));
+  for (const r of bl) r.bs = 1.0 * Math.min(1, (r.pop || 0) / 1100) + poolB.get(r.id).cos;
+  bl.sort((a, b) => b.bs - a.bs).forEach((r, i) => { r.rB = i; });
+  for (const r of cands) r.fused = 1 / (10 + r.rA) + (r.rB === undefined ? 0 : 1.0 / (10 + r.rB));
+  cands.sort((a, b) => b.fused - a.fused);
+  if (process.env.SIMDEBUG) { console.error('PROFILE', poolB.size); if (process.env.SIMFIND) bl.forEach((r, i) => { if (r.title.includes(process.env.SIMFIND)) console.error('FIND B#' + i, r.bs.toFixed(3), poolB.get(r.id).cos.toFixed(3), r.pop, r.title, 'rA', r.rA); }); for (const r of bl.slice(0, 25)) console.error('B', r.bs.toFixed(3), poolB.get(r.id).cos.toFixed(3), r.pop, r.title, '|', r.author); }
   if (process.env.SIMDEBUG) for (const r of cands.slice(0, 30)) console.error(r.score.toFixed(3), r.cos.toFixed(3), r.js.toFixed(2), r.jb.toFixed(2), r.title, '|', r.author);
 
   // dedupe near-identical titles and cap per author / per series
@@ -220,7 +302,7 @@ function computeSimilar(id, filt, limit, { COLS, card, filterSql }) {
     if (sh) w.push(sh.name); else if (!w.length) w.push('Similar description');
     r.why = w.slice(0, 2).join(' · ');
   });
-  return { base: card(base), items: out.map((r) => ({ ...card(r), why: r.why, score: +r.score.toFixed(3) })), ms: performance.now() - t0 };
+  return { base: card(base), items: out.map((r) => ({ ...card(r), why: r.why, score: +(r.fused * 10).toFixed(3) })), ms: performance.now() - t0 };
 }
 
 /** memoised per (book, filters, limit); dropped with everything else in db.cache whenever the DB changes (availability, new works) */

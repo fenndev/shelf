@@ -29,11 +29,11 @@ export function bookDetail(id) {
     };
   }).sort((x, y) => Number(y.held) - Number(x.held) || (y.available > 0) - (x.available > 0) || x.libName.localeCompare(y.libName));
   return {
-    id: b.id, title: b.title, subtitle: b.subtitle, series: b.series, publisher: b.publisher, pubDate: b.pub_date,
-    lang: b.lang, langName: langName(b.lang), isbn: b.isbn, cover: coverUrl(b.cov, b.rid, 400), coverSmall: coverUrl(b.cov, b.rid, 150),
+    id: b.id, title: b.title, subtitle: b.subtitle, series: b.series, seriesId: b.series_id || null, seriesPos: b.series_pos ?? null, publisher: b.publisher, pubDate: b.pub_date,
+    lang: b.lang, langName: langName(b.lang), isbn: b.isbn, cover: `/covers/${b.id}.webp`, coverSmall: `/covers/${b.id}-s.webp`,
     color: b.color ? '#' + b.color : null, maturity: b.maturity,
     description: t ? inflate(t.description) : '',
-    authors: q('SELECT a.id, a.name, ba.role FROM book_author ba JOIN author a ON a.id=ba.author_id WHERE ba.book_id=?').all(id),
+    authors: q('SELECT a.id, a.name, ba.role FROM book_author ba JOIN author a ON a.id=ba.author_id WHERE ba.book_id=? ORDER BY (ba.role=\'Author\') DESC, a.id').all(id),
     genres: q('SELECT s.id, s.name FROM book_subject bs JOIN subject s ON s.id=bs.subject_id WHERE bs.book_id=? ORDER BY s.n DESC').all(id),
     tags: q('SELECT t.id, t.type, t.name, t.n FROM book_tags bt JOIN tag t ON t.id=bt.tag_id WHERE bt.book_id=? ORDER BY t.type, t.n DESC').all(id),
     isbns: q('SELECT isbn FROM isbn WHERE book_id=?').all(id).map((r) => r.isbn),

@@ -9,7 +9,7 @@
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     localStorage.setItem('theme', dark ? 'dark' : 'light');
   }
-  const nav = [['/', 'Search'], ['/saved', 'Saved'], ['/libraries', 'Libraries']];
+  const nav = [['/', 'Search'], ['/like', 'Find more like it'], ['/series', 'Series'], ['/saved', 'Saved'], ['/libraries', 'Libraries']];
 </script>
 
 <svelte:head><title>Shelf — ebook search across your libraries</title></svelte:head>
@@ -22,7 +22,7 @@
     </a>
     <nav class="ml-0 sm:ml-2 flex items-center gap-1 text-sm">
       {#each nav as [href, label]}
-        <a {href} class="rounded-md px-3 py-1.5 transition hover:bg-card {(href === '/' ? page.url.pathname === '/' || page.url.pathname.startsWith('/book') : page.url.pathname.startsWith(href)) ? 'bg-card font-semibold' : 'text-ink2'}">{label}</a>
+        <a {href} class="rounded-md px-3 py-1.5 transition hover:bg-card {(href === '/' ? page.url.pathname === '/' || page.url.pathname.startsWith('/book') || page.url.pathname.startsWith('/author') : page.url.pathname.startsWith(href)) ? 'bg-card font-semibold' : 'text-ink2'}">{label}</a>
       {/each}
     </nav>
     <div class="ml-auto flex items-center gap-2">

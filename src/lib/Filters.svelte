@@ -46,7 +46,7 @@
 <div class="text-sm">
   <h3 class="mb-2 text-[11px] font-semibold uppercase tracking-[.14em] text-ink2">Libraries</h3>
   <div class="mb-2 flex flex-wrap gap-1.5">
-    {#if heldAny}<button class="chip" class:on={scopeKey === 'cards'} onclick={() => setScope('cards')}>My cards</button>{/if}
+    {#if heldAny}<button class="chip" class:on={scopeKey === 'cards'} onclick={() => setScope('cards')}>My library</button>{/if}
     <button class="chip" class:on={scopeKey === 'all'} onclick={() => setScope('all')}>All</button>
   </div>
   <ul class="space-y-0.5">
@@ -55,7 +55,7 @@
         <label class="flex cursor-pointer items-center gap-2 rounded px-1 py-1 hover:bg-card">
           <input type="checkbox" class="accent-[var(--stamp)]" checked={isLibOn(l)} onchange={() => toggleLib(l.slug)} />
           <span class="min-w-0 flex-1 truncate" title={l.name}>{l.name.replace(/\(.*?\)/, '').trim()}</span>
-          {#if l.held}<span class="stamp !px-1 !py-0 !text-[9px]">card</span>{/if}
+          {#if l.held}<span class="stamp !px-1 !py-0 !text-[9px]">mine</span>{/if}
           <span class="tabular-nums text-xs text-ink2">{nf.format(l.n)}</span>
         </label>
       </li>

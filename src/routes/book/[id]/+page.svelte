@@ -1,8 +1,8 @@
 <script>
   import { onMount } from 'svelte';
-  import Cover from '$lib/Cover.svelte';
-  import BookCard from '$lib/BookCard.svelte';
-  import { favs, shortName } from '$lib/client.js';
+  import Cover from '#lib/Cover.svelte';
+  import BookCard from '#lib/BookCard.svelte';
+  import { favs, shortName, seriesLabel } from '#lib/client.js';
   let { data } = $props();
   const b = $derived(data.book);
   let live = $state({}), liveState = $state('loading'), sim = $state(null), expanded = $state(false), fav = $state(false);
@@ -42,11 +42,11 @@
   </div>
 
   <div class="min-w-0">
-    {#if b.series}<a href="/?q={encodeURIComponent(b.series)}&in=series" class="text-xs font-semibold uppercase tracking-[.14em] text-stamp hover:underline">{b.series}</a>{/if}
+    {#if b.series}<a href={b.seriesId ? `/series/${b.seriesId}` : `/?q=${encodeURIComponent(b.series)}&in=series`} class="text-xs font-semibold uppercase tracking-[.14em] text-stamp hover:underline" title="Series" data-testid="series-link"><span class="opacity-70">Series ·</span> {seriesLabel(b.series, b.seriesPos)}</a>{/if}
     <h1 class="mt-1 text-3xl font-bold leading-tight tracking-tight sm:text-4xl" itemprop="name">{b.title}</h1>
     {#if b.subtitle}<p class="mt-1 text-lg text-ink2">{b.subtitle}</p>{/if}
     <p class="mt-2 text-lg">
-      {#each b.authors as a, i}{#if i}<span class="text-ink2">, </span>{/if}<a href="/?author={a.id}" class="font-medium hover:text-stamp hover:underline" itemprop="author">{a.name}</a>{#if a.role && a.role !== 'Author'}<span class="text-sm text-ink2"> ({a.role})</span>{/if}{/each}
+      {#each b.authors as a, i}{#if i}<span class="text-ink2">, </span>{/if}<a href="/author/{a.id}" class="font-medium hover:text-stamp hover:underline" itemprop="author" title="Books by {a.name}">{a.name}</a>{#if a.role && a.role !== 'Author'}<span class="text-sm text-ink2"> ({a.role})</span>{/if}{/each}
     </p>
     <dl class="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm text-ink2">
       {#if b.publisher}<div><dt class="inline mr-1.5">Publisher</dt><dd class="inline text-ink">{b.publisher}</dd></div>{/if}
@@ -79,7 +79,7 @@
           <div class="flex items-center gap-2">
             <span class="h-2.5 w-2.5 rounded-full {s.dot}"></span>
             <span class="font-semibold">{r.libName.replace(/\(.*?\)/, '').trim()}</span>
-            {#if r.held}<span class="stamp">your card</span>{/if}
+            {#if r.held}<span class="stamp">your library</span>{/if}
           </div>
           <div class="text-sm {s.c}">{s.t}</div>
           {#if r.formats.length}<div class="text-xs text-ink2">{r.formats.join(' · ')}{#if r.editions > 1}{' '}· best of {r.editions} editions{/if}</div>{/if}

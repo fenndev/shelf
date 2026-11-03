@@ -24,3 +24,15 @@ export const favs = {
   get() { try { return JSON.parse(localStorage.getItem('favs') || '[]'); } catch { return []; } },
   set(a) { localStorage.setItem('favs', JSON.stringify(a)); }
 };
+export function seriesLabel(name, pos) {
+  if (pos == null || !Number.isFinite(pos)) return name;
+  return `${name} #${Number.isInteger(pos) ? pos : +pos.toFixed(2)}`;
+}
+export function scopeText(f, n = 1) {
+  if (f.scope === 'cards') return 'at your library';
+  if (f.scope === 'all') return 'in all indexed libraries';
+  const k = f.slugs.length;
+  return `in ${k} selected ${k === 1 ? 'library' : 'libraries'}`;
+}
+const LANG = { en: 'English', es: 'Spanish', fr: 'French', de: 'German', it: 'Italian', pt: 'Portuguese', ru: 'Russian', ko: 'Korean', zh: 'Chinese', ja: 'Japanese', nl: 'Dutch', pl: 'Polish' };
+export const langLabel = (c) => LANG[c] || c;

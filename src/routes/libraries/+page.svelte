@@ -1,7 +1,7 @@
 <script>
   import { onMount, untrack } from 'svelte';
   import { invalidateAll } from '$app/navigation';
-  import { nf } from '$lib/client.js';
+  import { nf } from '#lib/client.js';
   let { data } = $props();
   let st = $state(untrack(() => data));
   let name = $state(''), cands = $state(null), finding = $state(false), msg = $state(''), held = $state(false), busy = $state('');
@@ -68,7 +68,7 @@
           </li>
         {/each}
       </ul>
-      <label class="mt-1 flex items-center gap-2 text-xs text-ink2"><input type="checkbox" class="accent-[var(--stamp)]" bind:checked={held} /> I have a card for the library I add</label>
+      <label class="mt-1 flex items-center gap-2 text-xs text-ink2"><input type="checkbox" class="accent-[var(--stamp)]" bind:checked={held} /> This is one of my libraries</label>
     {/if}
   </section>
 
@@ -80,10 +80,10 @@
         <li class="rounded-xl border border-rule bg-card p-3.5" data-testid="lib-{l.slug}">
           <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
             <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2"><span class="truncate font-semibold">{l.name}</span>{#if l.held}<span class="stamp">my card</span>{/if}</div>
+              <div class="flex items-center gap-2"><span class="truncate font-semibold">{l.name}</span>{#if l.held}<span class="stamp">my library</span>{/if}</div>
               <div class="text-xs text-ink2"><code>{l.key}</code> · {nf.format(l.n || 0)} ebooks · crawled {ago(l.crawledAt)} · <span class={badge[l.status] || ''}>{l.status}</span></div>
             </div>
-            <label class="flex items-center gap-1.5 text-xs text-ink2"><input type="checkbox" class="accent-[var(--stamp)]" checked={l.held} onchange={(e) => act({ action: 'held', slug: l.slug, held: e.currentTarget.checked }, 'held')} />I have a card</label>
+            <label class="flex items-center gap-1.5 text-xs text-ink2"><input type="checkbox" class="accent-[var(--stamp)]" checked={l.held} onchange={(e) => act({ action: 'held', slug: l.slug, held: e.currentTarget.checked }, 'held')} />One of my libraries</label>
             <button class="btn ghost !py-1 !text-xs" disabled={!!j} onclick={() => act({ action: 'refresh', slug: l.slug }, 'r:' + l.slug)}>Refresh</button>
             <button class="btn ghost !py-1 !text-xs" disabled={!!j} onclick={() => confirm(`Remove ${l.name} from the index?`) && act({ action: 'remove', slug: l.slug }, 'rm')}>Remove</button>
           </div>

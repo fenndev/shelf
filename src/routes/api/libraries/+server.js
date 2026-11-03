@@ -1,5 +1,5 @@
 import { json, error } from '@sveltejs/kit';
-import { libraryStatus, addLibrary, queueAction, setHeld } from '$lib/server/libs.js';
+import { libraryStatus, addLibrary, queueAction, setHeld } from '#lib/server/libs.js';
 export function GET() { return json(libraryStatus(), { headers: { 'cache-control': 'no-store' } }); }
 export async function POST({ request }) {
   const b = await request.json();

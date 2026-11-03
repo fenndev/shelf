@@ -1,5 +1,5 @@
 import { json } from '@sveltejs/kit';
-import { findLibraries, verifyKey, directoryCount } from '$lib/server/libs.js';
+import { findLibraries, verifyKey, directoryCount } from '#lib/server/libs.js';
 export async function GET({ url }) {
   const name = url.searchParams.get('q') || '';
   const cands = findLibraries(name, 6);

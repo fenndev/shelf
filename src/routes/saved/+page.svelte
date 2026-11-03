@@ -1,7 +1,7 @@
 <script>
   import { onMount } from 'svelte';
-  import BookCard from '$lib/BookCard.svelte';
-  import { favs } from '$lib/client.js';
+  import BookCard from '#lib/BookCard.svelte';
+  import { favs } from '#lib/client.js';
   let items = $state([]), libs = $state([]), ready = $state(false);
   async function load() {
     const ids = favs.get();

@@ -123,7 +123,7 @@ const ID_LIST = 'SELECT value FROM json_each(?)';
  */
 export function similarBooks(id, filt, limit, { COLS, card, filterSql }) {
   const t0 = performance.now();
-  const base = q(`SELECT ${COLS},b.series_id FROM book b WHERE b.id=?`).get(id);
+  const base = q(`SELECT ${COLS} FROM book b WHERE b.id=?`).get(id);
   if (!base) return null;
   const ix = loadIndex();
   const mk = loadMasks(ix);
@@ -167,7 +167,7 @@ export function similarBooks(id, filt, limit, { COLS, card, filterSql }) {
   const ids = [...cos.keys()];
   if (!ids.length) return { base: card(base), items: [], ms: performance.now() - t0 };
   const fs = filterSql({ ...filt, genre: [], tag: [], author: null, y1: null, y2: null });
-  const rows = db().prepare(`SELECT ${COLS},b.series_id,b.series_pos FROM book b WHERE b.id IN (${ID_LIST}) AND (b.lang IS ? OR b.lang = ?)${fs.where}`).all(JSON.stringify(ids), base.lang, base.lang, ...fs.params);
+  const rows = db().prepare(`SELECT ${COLS} FROM book b WHERE b.id IN (${ID_LIST}) AND (b.lang IS ? OR b.lang = ?)${fs.where}`).all(JSON.stringify(ids), base.lang, base.lang, ...fs.params);
   const jj = JSON.stringify(rows.map((r) => r.id));
   const sj = new Map(), bt = new Map(), au = new Map();
   for (const r of db().prepare(`SELECT book_id, subject_id FROM book_subject WHERE book_id IN (${ID_LIST})`).all(jj)) (sj.get(r.book_id) || sj.set(r.book_id, []).get(r.book_id)).push(r.subject_id);

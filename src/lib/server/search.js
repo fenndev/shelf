@@ -2,7 +2,7 @@ import { q, db, fresh, memo, libraries, libById, totalBooks } from './db.js';
 import { similarBooks } from './similar.js';
 import { words, fold, dl, isbn13, looksLikeIsbn, coverUrl } from './util.js';
 
-const COLS = 'b.id,b.title,b.subtitle,b.author,b.series,b.pub_date,b.lang,b.cov,b.rid,b.color,b.pop,b.n_libs,b.lib_mask,b.avail_mask,b.fmt_mask,b.isbn';
+const COLS = 'b.id,b.title,b.subtitle,b.author,b.series,b.pub_date,b.lang,b.cov,b.rid,b.color,b.pop,b.n_libs,b.lib_mask,b.avail_mask,b.fmt_mask,b.isbn,b.author_id,b.series_id,b.series_pos';
 const SORTS = {
   popular: 'b.pop DESC, b.id',
   newest: "b.pub_date DESC, b.pop DESC",
@@ -105,8 +105,8 @@ export function card(r) {
     if (hasBit(r.lib_mask, l.id)) { have.push(l.id); if (hasBit(r.avail_mask, l.id)) av.push(l.id); }
   }
   return {
-    id: r.id, title: r.title, subtitle: r.subtitle, author: r.author, series: r.series, year: r.pub_date ? r.pub_date.slice(0, 4) : null,
-    lang: r.lang, cover: coverUrl(r.cov, r.rid, 150), color: r.color ? '#' + r.color : null, isbn: r.isbn, libs: have, av
+    id: r.id, title: r.title, subtitle: r.subtitle, author: r.author, authorId: r.author_id || null, series: r.series, seriesId: r.series_id || null, seriesPos: r.series_pos ?? null, year: r.pub_date ? r.pub_date.slice(0, 4) : null,
+    lang: r.lang, cover: `/covers/${r.id}-s.webp`, color: r.color ? '#' + r.color : null, isbn: r.isbn, libs: have, av
   };
 }
 
@@ -523,3 +523,5 @@ export function homeStats() {
   fresh();
   return memo('stats', () => ({ books: totalBooks(), libraries: libraries().length, authors: q('SELECT count(*) c FROM author').get().c }));
 }
+
+export { COLS, filterSql, ID_LIST };

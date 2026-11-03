@@ -1,11 +1,11 @@
 <script>
   import { untrack } from 'svelte';
-  import { replaceState } from '$app/navigation';
+  import { replaceState, goto } from '$app/navigation';
   import { page } from '$app/state';
-  import SearchBox from '$lib/SearchBox.svelte';
-  import Filters from '$lib/Filters.svelte';
-  import BookCard from '$lib/BookCard.svelte';
-  import { debounce, params, nf } from '$lib/client.js';
+  import SearchBox from '#lib/SearchBox.svelte';
+  import Filters from '#lib/Filters.svelte';
+  import BookCard from '#lib/BookCard.svelte';
+  import { debounce, params, nf, scopeText } from '#lib/client.js';
 
   let { data } = $props();
   const f0 = untrack(() => data.result.filters);
@@ -47,7 +47,7 @@
   const change = () => run(true);
   function reset() { p.q = ''; p.in = 'all'; p.genre = []; p.tag = []; p.lang = []; p.fmt = []; p.author = null; p.avail = false; p.y1 = p.y2 = null; p.libs = ''; p.sort = ''; run(true); }
   function pickSug(it) {
-    if (it.t === 'author') { p.author = it.a.id; p.q = ''; }
+    if (it.t === 'author') { goto('/author/' + it.a.id); return; }
     else if (it.t === 'genre') { p.genre = [it.g.id]; p.q = ''; }
     run(true);
   }
@@ -66,7 +66,7 @@
   const SORTS = [['', 'Best match / popular'], ['popular', 'Most popular'], ['newest', 'Newest'], ['oldest', 'Oldest'], ['title', 'Title A–Z'], ['author', 'Author A–Z'], ['libraries', 'In most libraries']];
   const viaNote = $derived({ fuzzy: 'Fuzzy match', 'fts+fuzzy': 'Fuzzy match', isbn: 'ISBN lookup', description: 'Matched in descriptions' }[res.via]);
   const nFilters = $derived(p.genre.length + p.tag.length + p.lang.length + p.fmt.length + (p.avail ? 1 : 0) + (p.author ? 1 : 0) + (p.y1 ? 1 : 0) + (p.y2 ? 1 : 0));
-  const scopeLabel = $derived(res.filters.scope === 'cards' ? 'your library cards' : res.filters.scope === 'all' ? 'all indexed libraries' : res.filters.slugs.length + ' selected libraries');
+  const scopeLabel = $derived(scopeText(res.filters));
   const tryThese = ['harry poter sorcerer', 'brandon sanderson', '9780316769488', 'author: le guin', 'cozy mystery', 'dune'];
 </script>
 
@@ -110,7 +110,7 @@
       </button>
       <div class="text-sm text-ink2" data-testid="count">
         <b class="text-ink tabular-nums">{res.total >= 2500 && res.capped ? '2,500+' : nf.format(res.total)}</b> {res.total === 1 ? 'book' : 'books'}
-        {#if hasQuery}for “{p.q}”{/if} <span class="hidden sm:inline">in {scopeLabel}</span>
+        {#if hasQuery}for “{p.q}”{/if} <span class="hidden sm:inline">{scopeLabel}</span>
         <span class="ml-1 text-xs opacity-60" title="server time">{Math.round(res.ms)} ms</span>
       </div>
       {#if viaNote}<span class="stamp">{viaNote}</span>{/if}

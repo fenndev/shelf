@@ -4,6 +4,8 @@
   import { nf } from '#lib/client.js';
   let { data } = $props();
   let st = $state(untrack(() => data));
+  let canAdmin = $state(untrack(() => data.canAdmin));
+  let token = $state(''), unlocking = $state(''), uMsg = $state('');
   let name = $state(''), cands = $state(null), finding = $state(false), msg = $state(''), held = $state(false), busy = $state('');
   let timer;
   const active = $derived(st.jobs.some((j) => j.status === 'queued' || j.status === 'running'));
@@ -19,16 +21,30 @@
   async function find(e) {
     e?.preventDefault(); if (name.trim().length < 2) return;
     finding = true; msg = ''; cands = null;
-    try { cands = await (await fetch('/api/libraries/find?q=' + encodeURIComponent(name))).json(); }
-    catch (e) { msg = 'Lookup failed: ' + e.message; }
+    try {
+      const r = await fetch('/api/libraries/find?q=' + encodeURIComponent(name)), j = await r.json();
+      if (r.ok) cands = j; else { msg = j.message || 'Lookup failed'; if (j.needsAuth) canAdmin = false; }
+    } catch (e) { msg = 'Lookup failed: ' + e.message; }
     finding = false;
   }
   async function act(body, label) {
     busy = label; msg = '';
     const r = await fetch('/api/libraries', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    if (!r.ok) { try { msg = (await r.json()).message; } catch { msg = 'Request failed'; } }
+    if (!r.ok) {
+      try { const j = await r.json(); msg = j.message || 'Request failed'; if (j.needsAuth) canAdmin = false; } catch { msg = 'Request failed'; }
+      if (body.action === 'held') await invalidateAll();   // put the checkbox back where the server has it
+    }
     else if (body.action === 'add') { cands = null; name = ''; }
     busy = ''; await poll();
+  }
+  async function unlock(e) {
+    e.preventDefault(); unlocking = 'busy'; uMsg = '';
+    try {
+      const r = await fetch('/api/admin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token }) });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok && j.canAdmin) { canAdmin = true; token = ''; msg = ''; } else uMsg = j.message || 'Could not unlock.';
+    } catch { uMsg = 'Could not reach the server.'; }
+    unlocking = '';
   }
   const jobFor = (l) => st.jobs.find((j) => j.libId === l.id && (j.status === 'queued' || j.status === 'running')) || null;
   const pct = (j) => (j && j.total ? Math.min(100, Math.round((100 * j.done) / j.total)) : null);
@@ -42,6 +58,24 @@
   <h1 class="text-2xl font-bold">Libraries</h1>
   <p class="mt-1 text-sm text-ink2">{nf.format(st.total)} books indexed across {st.libraries.length} libraries. Add any OverDrive/Libby library by name — it is verified against Libby, crawled in the background and merged into the index without a rebuild.</p>
 
+  {#if !canAdmin}
+    <section class="mt-6 rounded-xl border border-rule bg-card p-4" data-testid="locked">
+      <h2 class="font-semibold">Read-only</h2>
+      {#if data.tokenConfigured}
+        <p class="mt-1 text-sm text-ink2">Adding, refreshing and removing libraries needs the admin token. Everything else on this page is read-only.</p>
+        <form class="mt-3 flex gap-2" onsubmit={unlock}>
+          <input type="password" bind:value={token} autocomplete="current-password" placeholder="Admin token" class="field min-w-0 flex-1 px-3 py-2 text-sm outline-none" aria-label="Admin token" />
+          <button class="btn" disabled={!token || !!unlocking}>{unlocking ? 'Checking…' : 'Unlock'}</button>
+        </form>
+        {#if uMsg}<p class="mt-2 text-sm text-stamp" role="alert">{uMsg}</p>{/if}
+      {:else}
+        <p class="mt-1 text-sm text-ink2">Library changes are only accepted from the machine that runs Shelf. To allow them from other devices, start the server with an <code>ADMIN_TOKEN</code> environment variable and unlock here.</p>
+      {/if}
+      {#if msg}<p class="mt-2 text-sm text-stamp" role="alert">{msg}</p>{/if}
+    </section>
+  {/if}
+
+  {#if canAdmin}
   <section class="mt-6 rounded-xl border border-rule bg-card p-4">
     <h2 class="font-semibold">Add a library</h2>
     <form class="mt-2 flex gap-2" onsubmit={find}>
@@ -68,9 +102,10 @@
           </li>
         {/each}
       </ul>
-      <label class="mt-1 flex items-center gap-2 text-xs text-ink2"><input type="checkbox" class="accent-[var(--stamp)]" bind:checked={held} /> This is one of my libraries</label>
+      <label class="mt-1 flex items-center gap-2 text-xs text-ink2"><input type="checkbox" class="accent-[var(--stamp)]" bind:checked={held} /> Treat as your library</label>
     {/if}
   </section>
+  {/if}
 
   <section class="mt-6">
     <h2 class="mb-2 font-semibold">Indexed libraries</h2>
@@ -80,12 +115,12 @@
         <li class="rounded-xl border border-rule bg-card p-3.5" data-testid="lib-{l.slug}">
           <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
             <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2"><span class="truncate font-semibold">{l.name}</span>{#if l.held}<span class="stamp">my library</span>{/if}</div>
+              <div class="flex items-center gap-2"><span class="truncate font-semibold">{l.name}</span>{#if l.held}<span class="stamp">your library</span>{/if}</div>
               <div class="text-xs text-ink2"><code>{l.key}</code> · {nf.format(l.n || 0)} ebooks · crawled {ago(l.crawledAt)} · <span class={badge[l.status] || ''}>{l.status}</span></div>
             </div>
-            <label class="flex items-center gap-1.5 text-xs text-ink2"><input type="checkbox" class="accent-[var(--stamp)]" checked={l.held} onchange={(e) => act({ action: 'held', slug: l.slug, held: e.currentTarget.checked }, 'held')} />One of my libraries</label>
-            <button class="btn ghost !py-1 !text-xs" disabled={!!j} onclick={() => act({ action: 'refresh', slug: l.slug }, 'r:' + l.slug)}>Refresh</button>
-            <button class="btn ghost !py-1 !text-xs" disabled={!!j} onclick={() => confirm(`Remove ${l.name} from the index?`) && act({ action: 'remove', slug: l.slug }, 'rm')}>Remove</button>
+            <label class="flex items-center gap-1.5 text-xs text-ink2"><input type="checkbox" class="accent-[var(--stamp)]" checked={l.held} disabled={!canAdmin} onchange={(e) => act({ action: 'held', slug: l.slug, held: e.currentTarget.checked }, 'held')} />Treat as your library</label>
+            <button class="btn ghost !py-1 !text-xs" disabled={!!j || !canAdmin} title={canAdmin ? undefined : 'Admin only'} onclick={() => act({ action: 'refresh', slug: l.slug }, 'r:' + l.slug)}>Refresh</button>
+            <button class="btn ghost !py-1 !text-xs" disabled={!!j || !canAdmin} title={canAdmin ? undefined : 'Admin only'} onclick={() => confirm(`Remove ${l.name} from the index?`) && act({ action: 'remove', slug: l.slug }, 'rm')}>Remove</button>
           </div>
           {#if j}
             <div class="mt-2.5">

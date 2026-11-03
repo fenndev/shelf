@@ -118,6 +118,7 @@ export function findLibraries(query, limit = 8) {
 
 /** live verification against the public API: the key exists and how many ebooks it holds */
 export async function verifyKey(key) {
+  if (!key || !/^[a-z0-9][a-z0-9._-]{0,80}$/i.test(key)) return { key, ok: false, error: 'no library key given' };
   try {
     const r = await fetch(`${THUNDER}/libraries/${encodeURIComponent(key)}`, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(10000) });
     if (!r.ok) return { key, ok: false, error: 'HTTP ' + r.status };

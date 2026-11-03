@@ -53,7 +53,6 @@ CREATE TABLE IF NOT EXISTS book_tags(book_id INTEGER NOT NULL, tag_id INTEGER NO
   source INTEGER NOT NULL DEFAULT 0,    -- 0 = overdrive metadata; reserve 1+ for derived/user tags. tag type lives in tag.type
   PRIMARY KEY(tag_id, book_id, source)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS book_tags_b ON book_tags(book_id);
-CREATE TABLE IF NOT EXISTS similar(book_id INTEGER PRIMARY KEY, nb BLOB);   -- precomputed text neighbours (see similar.py)
 CREATE TABLE IF NOT EXISTS series(id INTEGER PRIMARY KEY, norm TEXT UNIQUE, name TEXT NOT NULL, n INTEGER DEFAULT 0);  -- built by derive.py
 CREATE TABLE IF NOT EXISTS cover(book_id INTEGER PRIMARY KEY, src TEXT NOT NULL, url TEXT, checked INTEGER NOT NULL,
   retry_after INTEGER, bytes INTEGER);   -- resolved cover source per book (server/covers.js fills it lazily)

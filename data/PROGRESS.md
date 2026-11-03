@@ -6,3 +6,5 @@
 - 20:05 refresh OK, curl matrix + bench OK on 952 MB DB. Next: screenshots recheck, README, zip.
 - 20:10 fixed detail page each_key_duplicate (multiple reserve ids per library); rebuilding
 - 20:20 detail page fixed (best edition per lib), README updated; remaining: final rebuild, zip, final bench
+- 2026-11-02 (PST) Shelf rework: similar-to rebuilt (embedding engine in `embed` table, 105 MB; embeds new works after merge); series table (normalised, 33k series); author pages; cover table + lazy WebP disk cache (data/covers, cap COVER_CACHE_MB=1536, LRU); exact facets via in-memory CSR (warm at start + every 15 s); `similar` table dropped + VACUUM (DB 1,115,742,208 -> 1,033,093,120 B; original 971 MB, net +62 MB for embeddings/series/covers/facet columns).
+- Deployment notes: data/covers must be a writable (disposable) volume; outbound HTTPS to OverDrive CDN and openlibrary.org; sharp native module must match the host arch; CSR facets need ~30 MB RAM + ~1.5 s first build; worker order is merge -> derive.run -> similar.update_missing; `#lib/*` imports are defined in package.json `imports` (no `$lib`). Google Books is NOT used (429s).

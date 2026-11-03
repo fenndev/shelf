@@ -3,6 +3,7 @@ import { words, fold, coverUrl, libbyUrl, overdriveUrl } from './util.js';
 import { langName, similar, card, inflate } from './search.js';
 import { execFile } from 'node:child_process';
 import path from 'node:path';
+import fs from 'node:fs';
 
 const THUNDER = 'https://thunder.api.overdrive.com/v2';
 const UA = 'SorenLibraryEbooks/1.0 (personal ebook search)';
@@ -129,9 +130,11 @@ export async function verifyKey(key) {
 }
 
 /* ------------------------------------------------------------------ jobs */
+/** python for the pipeline: $EBOOKS_PY, else the repo's ../.venv (has numpy/scikit-learn for the similarity vectors), else python3 */
+const PY = process.env.EBOOKS_PY || [path.join(ROOT, '../.venv/bin/python'), path.join(ROOT, '.venv/bin/python')].find((p) => fs.existsSync(p)) || 'python3';
 function runCli(args) {
   return new Promise((resolve, reject) => {
-    execFile(process.env.EBOOKS_PY || 'python3', [path.join(ROOT, 'pipeline/cli.py'), ...args], { env: { ...process.env, EBOOKS_DB: DB_PATH }, timeout: 120000 }, (err, stdout, stderr) => {
+    execFile(PY, [path.join(ROOT, 'pipeline/cli.py'), ...args], { env: { ...process.env, EBOOKS_DB: DB_PATH }, timeout: 120000 }, (err, stdout, stderr) => {
       if (err) reject(new Error((stderr || stdout || err.message).toString().trim().split('\n').slice(-3).join(' '))); else resolve(stdout.toString());
     });
   });

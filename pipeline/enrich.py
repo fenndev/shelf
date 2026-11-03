@@ -13,6 +13,13 @@ from common import *
 def log(*a): print(datetime.datetime.now().strftime("%H:%M:%S"), *a, flush=True)
 
 
+def series_of(x):
+    """[seriesId, name, readingOrder] from OverDrive's detailedSeries (None when the title is not in a series)."""
+    d = x.get("detailedSeries") or {}
+    if not d.get("seriesName"): return None
+    return [d.get("seriesId"), d["seriesName"].strip(), (d.get("readingOrder") or "").strip() or None]
+
+
 def slim(x):
     covers = x.get("covers") or {}
     c = covers.get("cover300Wide") or covers.get("cover150Wide") or {}
@@ -33,6 +40,7 @@ def slim(x):
         "cr": [[c.get("name"), c.get("role")] for c in x.get("creators") or []][:8],
         "pd": (x.get("publishDate") or "")[:10],
         "sm": (x.get("sample") or {}).get("href"),
+        "ss": series_of(x),
     }
 
 

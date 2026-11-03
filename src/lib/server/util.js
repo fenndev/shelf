@@ -38,9 +38,20 @@ export function looksLikeIsbn(raw) {
   return /^(97[89]\d{10}|\d{9}[\dXx])$/.test(s) ? s : null;
 }
 
+/** OverDrive cover.  `cov` is the CDN image bucket ("4951-1"); a trailing "!" means the CDN path has the nested
+ *  "EE5/06A/A4/" folders (first 3+3+2 hex digits of the id).  See pipeline/merge.py cover_code(). */
 export function coverUrl(cov, rid, size = 150) {
   if (!cov || !rid) return null;
-  return `https://img${1 + (rid.charCodeAt(0) % 3)}.od-cdn.com/ImageType-${size}/${cov}/{${rid.toUpperCase()}}IMG${size}.JPG`;
+  const nested = cov.endsWith('!'), bucket = nested ? cov.slice(0, -1) : cov, id = rid.toUpperCase();
+  const dir = nested ? (h => `${h.slice(0, 3)}/${h.slice(3, 6)}/${h.slice(6, 8)}/`)(id.replace(/-/g, '')) : '';
+  return `https://img${1 + (rid.charCodeAt(0) % 3)}.od-cdn.com/ImageType-${size}/${bucket}/${dir}{${id}}IMG${size}.JPG`;
 }
 export const libbyUrl = (key, tid) => `https://libbyapp.com/library/${key}/everything/page-1/${tid}`;
 export const overdriveUrl = (site, tid) => `https://${site}.overdrive.com/media/${tid}`;
+
+/** Normalised title for "same book, different edition" tests: drops subtitle, "(Unabridged)", "A Novel", articles, punctuation. */
+export function titleKey(t) {
+  let s = fold(t).replace(/\(.*?\)|\[.*?\]/g, ' ').split(/\s*(?::|;| - | — )\s*/)[0];
+  s = s.replace(/\b(a|an) (novel|memoir|story|thriller|mystery|romance)\b/g, ' ').replace(/\bunabridged\b/g, ' ');
+  return (s.match(WORD) || []).join(' ').replace(/^(the|a|an) /, '');
+}

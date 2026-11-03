@@ -48,6 +48,18 @@ def discard(moved):
         elif os.path.exists(b): os.remove(b)
 
 
+def post_merge(conn, prog):
+    """Everything derived from the merged catalogue that must exist for new/changed works.  Failures here never fail the job:
+    the site degrades gracefully (similar-to falls back to genre/series/author) and the next job or a manual
+    `python3 pipeline/similar.py` repairs it."""
+    try:
+        import similar
+        prog("neighbours", 0, 1, "Computing similar-book vectors for new works", force=True)
+        similar.update_missing(conn, log=lambda *a: print(*a, flush=True))
+    except Exception:
+        traceback.print_exc()
+
+
 def run_job(conn, job):
     jid, kind, lid = job["id"], job["kind"], job["lib_id"]
     lib = dict(zip(["id", "slug", "key", "name", "held"], conn.execute("SELECT id,slug,key,name,held FROM library WHERE id=?", (lid,)).fetchone()))
@@ -62,6 +74,7 @@ def run_job(conn, job):
             m = Merger(conn)
             res = m.merge([], replace_lib=lid)
             conn.execute("DELETE FROM library WHERE id=?", (lid,)); conn.commit()
+            post_merge(conn, prog)
             msg = f"Removed {lib['name']} ({res['removed']} works only it held were deleted)"
         else:
             crawl.LIBRARIES[slug] = {"name": lib["name"], "key": lib["key"], "held": bool(lib["held"])}
@@ -79,6 +92,7 @@ def run_job(conn, job):
             m = Merger(conn)
             res = m.merge(recs, replace_lib=lid if kind == "refresh" else None,
                           progress=lambda ph, d, t: prog(ph, d, t), log=lambda *a: print(*a, flush=True))
+            post_merge(conn, prog)
             cov = f"{len(c.seen)}/{c.server_total}"
             conn.execute("UPDATE library SET status='ready', crawled_at=?, note=? WHERE id=?",
                          (now(), f"crawled {cov} ebooks; {res['new_works']} new works, {res['attached']} matched existing", lid))

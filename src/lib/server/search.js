@@ -1,4 +1,5 @@
 import { q, db, fresh, memo, libraries, libById, totalBooks } from './db.js';
+import { similarBooks } from './similar.js';
 import { words, fold, dl, isbn13, looksLikeIsbn, coverUrl } from './util.js';
 
 const COLS = 'b.id,b.title,b.subtitle,b.author,b.series,b.pub_date,b.lang,b.cov,b.rid,b.color,b.pop,b.n_libs,b.lib_mask,b.avail_mask,b.fmt_mask,b.isbn';
@@ -11,6 +12,10 @@ const SORTS = {
   libraries: 'b.n_libs DESC, b.pop DESC'
 };
 const CAP = 2500;
+/** "books like X", "similar to X", "more like X", "if you liked X", "read-alikes for X", "what to read after X" ... */
+const LIKE_RE = new RegExp('^\\s*(?:(?:some|any|good|great|more|other)?\\s*(?:books?|novels?|titles?|ebooks?|reads?|stories|something|anything|stuff)\\s+)*' +
+  '(?:(?:that\\s+(?:are|is)\\s+)?(?:like|similar\\s+(?:books?|novels?|titles?|reads?|ebooks?)\\s+(?:to|as|for)|similar\\s+to|such\\s+as|in\\s+the\\s+(?:style|vein)\\s+of|reminiscent\\s+of)|(?:read-?alikes?|recommendations?)\\s+(?:for|of|to)|' +
+  'if\\s+you\\s+(?:liked|loved|enjoyed|enjoy|like|love)|what\\s+to\\s+read\\s+after|(?:more|another)\\s+like)[:\\s]+(.{2,})$', 'i');
 const PER_DEFAULT = 24;
 const hasBit = (mask, i) => Math.floor(mask / 2 ** i) % 2 === 1;
 const ID_LIST = 'SELECT value FROM json_each(?)';
@@ -337,11 +342,20 @@ export function search(sp, { mode = 'all' } = {}) {
     return res;
   }
 
-  // ---- "books like X" / "similar to X" -> resolve X by title, return its neighbours
-  const lk = /^\s*(?:(?:books?|novels?|titles?|something|stuff|more|ebooks?)\s+)?(?:like|similar\s+to|such\s+as)[:\s]+(.{2,})$/i.exec(raw);
+  // ---- "books like X" / "similar to X" / "if you liked X" -> resolve X by ISBN or fuzzy title, return its neighbours
+  const lk = LIKE_RE.exec(raw);
   if (lk && !/^[a-z]+:/i.test(lk[1])) {
-    const sp2 = new URLSearchParams(sp.toString ? sp.toString() : ''); sp2.set('q', lk[1].replace(/^["“]|["”]$/g, '')); sp2.set('in', 'title'); sp2.set('libs', 'all'); sp2.delete('page'); sp2.set('per', '1');
-    const hit = search(sp2).items[0];
+    let want = lk[1].trim().replace(/^["“'‘]|["”'’?.!]+$/g, ''), hint = null;
+    const by = /^(.+?)\s+by\s+(.+)$/i.exec(want);
+    if (by) { want = by[1]; hint = words(by[2]); }
+    let hit = null;
+    const isb = looksLikeIsbn(want);
+    if (isb) { const r = q('SELECT book_id FROM isbn WHERE isbn=?').get(isbn13(isb)); if (r) hit = { id: r.book_id }; }
+    else {
+      const sp2 = new URLSearchParams(); sp2.set('q', want); sp2.set('in', 'title'); sp2.set('libs', 'all'); sp2.set('per', '6');
+      const items = search(sp2).items;
+      hit = (hint && items.find((x) => hint.every((w) => words(x.author).includes(w)))) || items[0];
+    }
     if (hit) {
       const sm = similar(hit.id, sp, 60);
       if (sm) {
@@ -488,61 +502,10 @@ export function suggest(raw, limit = 6) {
 }
 
 /* ------------------------------------------------------------------ similar */
+/** Neighbours of one book. Engine lives in similar.js (embedding scan + series/author candidates + rerank). */
 export function similar(id, sp, limit = 30) {
   fresh();
-  const t0 = performance.now();
-  const base = q(`SELECT ${COLS} FROM book b WHERE b.id=?`).get(id);
-  if (!base) return null;
-  const f = parseFilters(sp || new URLSearchParams());
-  const authors = q('SELECT author_id FROM book_author WHERE book_id=?').all(id).map((r) => r.author_id);
-  const subj = new Set(q('SELECT subject_id FROM book_subject WHERE book_id=?').all(id).map((r) => r.subject_id));
-  const bisac = new Set(q("SELECT bt.tag_id FROM book_tags bt JOIN tag t ON t.id=bt.tag_id WHERE bt.book_id=? AND t.type='bisac'").all(id).map((r) => r.tag_id));
-  const sc = new Map(); const why = new Map();
-  const add = (bid, s, reason) => { if (bid === id) return; sc.set(bid, (sc.get(bid) || 0) + s); if (reason) { const a = why.get(bid) || []; if (!a.includes(reason)) a.push(reason); why.set(bid, a); } };
-  const sim = q('SELECT nb FROM similar WHERE book_id=?').get(id);
-  let usedPre = false;
-  if (sim && sim.nb && sim.nb.length >= 5) {
-    usedPre = true;
-    const n = sim.nb.length / 5;
-    const buf = Buffer.from(sim.nb.buffer, sim.nb.byteOffset, sim.nb.length);
-    for (let i = 0; i < n; i++) add(buf.readInt32LE(i * 4), 1.1 * (buf[n * 4 + i] / 255), 'Similar text');
-  }
-  if (!usedPre) {
-    // distinctive-word BM25 over descriptions: fallback for books added after the neighbour list was built (slower: ~150ms)
-    const d = q('SELECT description FROM book_text WHERE book_id=?').get(id);
-    let text = base.title + ' ' + (base.series || '');
-    if (d) text += ' ' + require_inflate(d.description);
-    const stop = new Set('the and for that with this from have was were are not but you your his her they them their there been will would about into more than when what which while who how can out its all one has had she him our any after over also only such may could other these those some then them just'.split(' '));
-    const ws = [...new Set(words(text).filter((w) => w.length > 3 && !stop.has(w)))].slice(0, 24);
-    if (ws.length) try {
-      for (const r of q('SELECT rowid AS id, rank AS s FROM fts_desc WHERE fts_desc MATCH ? ORDER BY rank LIMIT 120').all(ws.map(qt).join(' OR '))) add(r.id, Math.min(0.9, -r.s / 50), 'Similar description');
-    } catch {}
-  }
-  for (const a of authors) for (const r of q('SELECT book_id FROM book_author WHERE author_id=? LIMIT 60').all(a)) add(r.book_id, 0.45, 'Same author');
-  if (base.series) for (const r of q('SELECT id FROM book WHERE series=? LIMIT 60').all(base.series)) add(r.id, 0.6, 'Same series');
-  if (!usedPre && bisac.size) {
-    const rare = q(`SELECT id FROM tag WHERE id IN (${[...bisac].map(() => '?').join(',')}) ORDER BY n ASC LIMIT 1`).get(...bisac);
-    if (rare) for (const r of q('SELECT b.id FROM book_tags t JOIN book b ON b.id=t.book_id WHERE t.tag_id=? ORDER BY b.pop DESC LIMIT 200').all(rare.id)) add(r.id, 0.2, null);
-  }
-  const ids = [...sc.keys()];
-  if (!ids.length) return { base: card(base), items: [], ms: performance.now() - t0 };
-  const fs = filterSql({ ...f, genre: [], tag: [], author: null, y1: null, y2: null });
-  const rows = db().prepare(`SELECT ${COLS} FROM book b WHERE b.id IN (${ID_LIST}) AND b.lang = ?${fs.where}`).all(JSON.stringify(ids), base.lang, ...fs.params);
-  const sj = new Map(), bt = new Map();
-  const jj = JSON.stringify(rows.map((r) => r.id));
-  for (const r of db().prepare(`SELECT book_id, subject_id FROM book_subject WHERE book_id IN (${ID_LIST})`).all(jj)) { (sj.get(r.book_id) || sj.set(r.book_id, []).get(r.book_id)).push(r.subject_id); }
-  for (const r of db().prepare(`SELECT bt.book_id, bt.tag_id FROM book_tags bt JOIN tag t ON t.id=bt.tag_id WHERE t.type='bisac' AND bt.book_id IN (${ID_LIST})`).all(jj)) { (bt.get(r.book_id) || bt.set(r.book_id, []).get(r.book_id)).push(r.tag_id); }
-  const jac = (a, set) => { if (!a || !a.length || !set.size) return 0; let i = 0; for (const x of a) if (set.has(x)) i++; return i / (a.length + set.size - i); };
-  for (const r of rows) {
-    const js = jac(sj.get(r.id), subj), jb = jac(bt.get(r.id), bisac);
-    let s = sc.get(r.id) + 0.3 * js + 0.3 * jb + 0.05 * Math.min(1, r.pop / 1500);
-    r.score = s;
-    const w = why.get(r.id) || [];
-    if (!w.length || (js + jb > 0.4 && !w.includes('Same author'))) w.push('Similar genres');
-    r.why = w.slice(0, 2).join(' · ');
-  }
-  rows.sort((a, b) => b.score - a.score);
-  return { base: card(base), items: rows.slice(0, limit).map((r) => ({ ...card(r), why: r.why })), ms: performance.now() - t0, precomputed: usedPre };
+  return similarBooks(id, parseFilters(sp || new URLSearchParams()), limit, { COLS, card, filterSql });
 }
 
 import zlib from 'node:zlib';

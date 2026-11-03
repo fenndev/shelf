@@ -10,3 +10,5 @@ data/worker.lock
 data/directory.json
 __pycache__/
 *.pyc
+data/*.pkl
+data/*.log

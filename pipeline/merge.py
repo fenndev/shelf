@@ -107,6 +107,17 @@ def compat(a, b):
     return a == b or a.startswith(b) or b.startswith(a)
 
 
+COVER_RE = re.compile(r"ImageType-\d+/([\w-]+)/((?:\w{3}/\w{3}/\w{2}/)?)\{([0-9A-Fa-f-]+)\}img", re.I)
+
+
+def cover_code(url):
+    """OverDrive cover URL -> (cov, rid).  cov is the image-bucket id ('4951-1'), suffixed with '!' when the CDN path has the nested
+    'EE5/06A/A4/' folders (about half of all titles; the old regex only understood the flat form so ~199k books lost their cover).
+    src/lib/server/util.js coverUrl() rebuilds the URL from (cov, rid)."""
+    m = COVER_RE.search(url or "")
+    return (m.group(1) + ("!" if m.group(2) else ""), m.group(3).lower()) if m else None
+
+
 class Merger:
     def __init__(self, conn, store=None):
         self.c = conn; self.store = store or EnrichStore()
@@ -270,8 +281,8 @@ class Merger:
         cov = color = None; erid = rep["reserve_id"]
         if e:
             if e.get("c"):
-                m = re.search(r"ImageType-\d+/([\w-]+)/\{([0-9A-Fa-f-]+)\}IMG", e["c"])
-                if m: cov = m.group(1); erid = m.group(2).lower()
+                cc_ = cover_code(e["c"])
+                if cc_: cov, erid = cc_
             color = (e.get("cc") or "").lstrip("#") or None
         pub = (rep.get("publish_date") or (e or {}).get("pd") or "")[:10] or None
         lang = (rep.get("languages") or ["en"])[0]
@@ -356,7 +367,7 @@ class Merger:
         for i in ids:
             c.execute("DELETE FROM fts_book WHERE rowid=?", (i,)); c.execute("DELETE FROM fts_tri WHERE rowid=?", (i,))
             c.execute("DELETE FROM fts_desc WHERE rowid=?", (i,))
-            for t in ("book_text", "similar"): c.execute(f"DELETE FROM {t} WHERE book_id=?", (i,))
+            for t in ("book_text", "embed"): c.execute(f"DELETE FROM {t} WHERE book_id=?", (i,))
             for t in ("edition", "isbn", "avail", "book_author", "book_subject", "book_tags"):
                 c.execute(f"DELETE FROM {t} WHERE book_id=?", (i,))
             w = self.book_wk.pop(i, None)

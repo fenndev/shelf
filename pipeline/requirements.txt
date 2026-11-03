@@ -1,5 +1,4 @@
+# only needed for the similarity vectors (pipeline/similar.py); the web app itself needs just node
 numpy
 scipy
 scikit-learn
-rapidfuzz
-requests

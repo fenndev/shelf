@@ -21,3 +21,4 @@ data/books.db*
 secrets*
 .venv/
 data/*.pid
+data/crawl.lock

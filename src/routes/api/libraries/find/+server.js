@@ -1,9 +1,10 @@
 import { json } from '@sveltejs/kit';
 import { findLibraries, verifyKey, directoryCount } from '#lib/server/libs.js';
-import { canAdmin, rateLimited } from '#lib/server/auth.js';
+import { gate, rateLimited } from '#lib/server/auth.js';
 // Looks libraries up in the local directory and verifies them against Libby: only useful for adding one, so admin-only and rate limited.
 export async function GET(event) {
-  if (!canAdmin(event)) return json({ error: 'forbidden', needsAuth: true, message: 'Unlock admin actions first.' }, { status: 403 });
+  const denied = gate(event);
+  if (denied) return denied;
   if (rateLimited(event, 'find', 30, 60000)) return json({ error: 'rate limited', message: 'Too many lookups; wait a minute.' }, { status: 429 });
   const name = (event.url.searchParams.get('q') || '').slice(0, 120);
   const cands = findLibraries(name, 6);

@@ -18,6 +18,10 @@ export async function POST(event) {
     }
     if (b.action === 'refresh' || b.action === 'remove') { await queueAction(String(b.slug), b.action); return json({ ok: true }); }
     if (b.action === 'held') { setHeld(String(b.slug), !!b.held); return json({ ok: true }); }
-  } catch (e) { return json({ error: 'failed', message: e.message }, { status: e.status || 500 }); }
+  } catch (e) {
+    const st = e.status && e.status < 500 ? e.status : 500;
+    if (st === 500 && !e.status) console.error('[shelf] /api/libraries', e);
+    return json({ error: 'failed', message: st === 500 ? (e.status ? e.message : 'Something went wrong. Details are in the server log.') : e.message }, { status: st });
+  }
   return json({ error: 'bad request', message: 'Unknown action.' }, { status: 400 });
 }

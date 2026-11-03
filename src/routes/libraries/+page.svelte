@@ -4,7 +4,7 @@
   import { nf } from '#lib/client.js';
   let { data } = $props();
   let st = $state(untrack(() => data));
-  let canAdmin = $state(untrack(() => data.canAdmin));
+  let canAdmin = $state(untrack(() => data.canAdmin)), hasSession = $state(untrack(() => data.hasSession));
   let token = $state(''), unlocking = $state(''), uMsg = $state('');
   let name = $state(''), cands = $state(null), finding = $state(false), msg = $state(''), held = $state(false), busy = $state('');
   let timer;
@@ -42,21 +42,31 @@
     try {
       const r = await fetch('/api/admin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token }) });
       const j = await r.json().catch(() => ({}));
-      if (r.ok && j.canAdmin) { canAdmin = true; token = ''; msg = ''; } else uMsg = j.message || 'Could not unlock.';
+      if (r.ok && j.canAdmin) {
+        // trust the server, not the 200: confirm the browser really kept the session cookie
+        const c = await (await fetch('/api/admin', { cache: 'no-store' })).json().catch(() => ({}));
+        if (c.canAdmin) { canAdmin = true; hasSession = true; token = ''; msg = ''; }
+        else uMsg = 'The token was accepted, but your browser did not keep the unlock cookie. Open Shelf over HTTPS (or from http://localhost) and try again.';
+      } else uMsg = j.message || 'Could not unlock.';
     } catch { uMsg = 'Could not reach the server.'; }
     unlocking = '';
+  }
+  async function lock() {
+    try { await fetch('/api/admin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ logout: true }) }); } catch {}
+    hasSession = false; await invalidateAll(); canAdmin = (await (await fetch('/api/admin', { cache: 'no-store' })).json().catch(() => ({}))).canAdmin === true;
   }
   const jobFor = (l) => st.jobs.find((j) => j.libId === l.id && (j.status === 'queued' || j.status === 'running')) || null;
   const pct = (j) => (j && j.total ? Math.min(100, Math.round((100 * j.done) / j.total)) : null);
   const badge = { ready: 'text-ok', error: 'text-stamp', crawling: 'text-star', queued: 'text-star', removing: 'text-stamp' };
-  const ago = (s) => { if (!s) return 'never'; const d = (Date.now() - new Date(s.replace(' ', 'T') + (s.includes('Z') || s.includes('+') ? '' : 'Z'))) / 1000; return d < 90 ? 'just now' : d < 5400 ? Math.round(d / 60) + ' min ago' : d < 129600 ? Math.round(d / 3600) + ' h ago' : Math.round(d / 86400) + ' days ago'; };
+  const ago = (s) => { if (!s) return 'during the initial import'; const d = (Date.now() - new Date(s.replace(' ', 'T') + (s.includes('Z') || s.includes('+') ? '' : 'Z'))) / 1000; return d < 90 ? 'just now' : d < 5400 ? Math.round(d / 60) + ' min ago' : d < 129600 ? Math.round(d / 3600) + ' h ago' : Math.round(d / 86400) + ' days ago'; };
 </script>
 
 <svelte:head><title>Libraries — Shelf</title></svelte:head>
 
 <div class="mx-auto max-w-4xl">
   <h1 class="text-2xl font-bold">Libraries</h1>
-  <p class="mt-1 text-sm text-ink2">{nf.format(st.total)} books indexed across {st.libraries.length} libraries. Add any OverDrive/Libby library by name — it is verified against Libby, crawled in the background and merged into the index without a rebuild.</p>
+  <p class="mt-1 text-sm text-ink2">{nf.format(st.total)} books indexed across {st.libraries.length} libraries. Add any OverDrive/Libby library by name — it is verified against Libby, crawled in the background and merged into the index without a rebuild.
+    {#if hasSession}<button type="button" class="ml-1 whitespace-nowrap font-medium text-stamp underline" onclick={lock} data-testid="lock">Lock this browser</button>{/if}</p>
 
   {#if !canAdmin}
     <section class="mt-6 rounded-xl border border-rule bg-card p-4" data-testid="locked">

@@ -136,7 +136,14 @@ const PY = process.env.EBOOKS_PY || [path.join(ROOT, '../.venv/bin/python'), pat
 function runCli(args) {
   return new Promise((resolve, reject) => {
     execFile(PY, [path.join(ROOT, 'pipeline/cli.py'), ...args], { env: { ...process.env, EBOOKS_DB: DB_PATH }, timeout: 120000 }, (err, stdout, stderr) => {
-      if (err) reject(new Error((stderr || stdout || err.message).toString().trim().split('\n').slice(-3).join(' '))); else resolve(stdout.toString());
+      if (err) {
+        const text = (stderr || stdout || err.message).toString().trim();
+        console.error(`[shelf] pipeline ${args.join(' ')} failed:`, text);   // full detail stays in the server log
+        const last = text.split('\n').pop().trim();
+        if (!/Traceback|File "|\.py\b|Error|Exception/.test(text) && last.length > 3 && last.length < 160)   // a plain one-line refusal from the CLI ("key … not found on OverDrive") is safe to show
+          return reject(Object.assign(new Error(last.replace(/^(error|fatal):\s*/i, '')), { status: 422 }));
+        reject(Object.assign(new Error('The background worker could not run this job. Details are in the server log.'), { status: 500 }));
+      } else resolve(stdout.toString());
     });
   });
 }
@@ -159,12 +166,15 @@ export function setHeld(slug, held) {
   db().prepare('UPDATE library SET held=? WHERE slug=?').run(held ? 1 : 0, slug);
   invalidate();
 }
+/** never show a Python traceback / file path in the UI or API */
+const clean = (m) => (m && /Traceback|File "|\.py\b|Error:/.test(m) ? 'The job failed — see the server log for details.' : m);
 export function jobs(limit = 12) {
   fresh();
-  return db().prepare('SELECT id, kind, lib_id AS libId, slug, name, status, phase, done, total, message, created, started, finished FROM job ORDER BY id DESC LIMIT ?').all(limit);
+  return db().prepare('SELECT id, kind, lib_id AS libId, slug, name, status, phase, done, total, message, created, started, finished FROM job ORDER BY id DESC LIMIT ?').all(limit)
+    .map((j) => ({ ...j, message: clean(j.message) }));
 }
 export function libraryStatus() {
   const libs = db().prepare('SELECT id, slug, key, name, site, held, is_consortium AS consortium, status, n_titles AS n, crawled_at AS crawledAt, note FROM library ORDER BY held DESC, n_titles DESC, id').all()
-    .map((l) => ({ ...l, held: !!l.held, consortium: !!l.consortium }));
+    .map((l) => ({ ...l, held: !!l.held, consortium: !!l.consortium, note: clean(l.note) }));
   return { libraries: libs, jobs: jobs(), directory: directoryCount(), total: db().prepare('SELECT count(*) c FROM book').get().c };
 }

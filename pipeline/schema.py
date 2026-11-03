@@ -17,7 +17,8 @@ CREATE TABLE IF NOT EXISTS book(
   id INTEGER PRIMARY KEY, title TEXT NOT NULL, subtitle TEXT, author TEXT, series TEXT, publisher TEXT,
   pub_date TEXT, lang TEXT, isbn TEXT, maturity TEXT, cov TEXT, rid TEXT, tid TEXT, color TEXT,
   pop INTEGER DEFAULT 0, n_libs INTEGER DEFAULT 0, lib_mask INTEGER DEFAULT 0, avail_mask INTEGER DEFAULT 0,
-  fmt_mask INTEGER DEFAULT 0, wk TEXT UNIQUE, st TEXT, sa TEXT, has_desc INTEGER DEFAULT 0);
+  fmt_mask INTEGER DEFAULT 0, wk TEXT UNIQUE, st TEXT, sa TEXT, has_desc INTEGER DEFAULT 0,
+  author_id INTEGER, series_id INTEGER, series_pos REAL);
 CREATE INDEX IF NOT EXISTS book_st ON book(st);
 CREATE INDEX IF NOT EXISTS book_sa ON book(sa);
 CREATE INDEX IF NOT EXISTS book_pop ON book(pop DESC);
@@ -53,6 +54,9 @@ CREATE TABLE IF NOT EXISTS book_tags(book_id INTEGER NOT NULL, tag_id INTEGER NO
   PRIMARY KEY(tag_id, book_id, source)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS book_tags_b ON book_tags(book_id);
 CREATE TABLE IF NOT EXISTS similar(book_id INTEGER PRIMARY KEY, nb BLOB);   -- precomputed text neighbours (see similar.py)
+CREATE TABLE IF NOT EXISTS series(id INTEGER PRIMARY KEY, norm TEXT UNIQUE, name TEXT NOT NULL, n INTEGER DEFAULT 0);  -- built by derive.py
+CREATE TABLE IF NOT EXISTS cover(book_id INTEGER PRIMARY KEY, src TEXT NOT NULL, url TEXT, checked INTEGER NOT NULL,
+  retry_after INTEGER, bytes INTEGER);   -- resolved cover source per book (server/covers.js fills it lazily)
 CREATE TABLE IF NOT EXISTS term(id INTEGER PRIMARY KEY, term TEXT UNIQUE, df INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS spell(del TEXT NOT NULL, term_id INTEGER NOT NULL, PRIMARY KEY(del, term_id)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS job(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, lib_id INTEGER, slug TEXT, name TEXT,

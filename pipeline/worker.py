@@ -53,6 +53,12 @@ def post_merge(conn, prog):
     the site degrades gracefully (similar-to falls back to genre/series/author) and the next job or a manual
     `python3 pipeline/similar.py` repairs it."""
     try:
+        import derive
+        prog("derive", 0, 1, "Linking authors and series", force=True)
+        derive.run(conn, log=lambda *a: print(*a, flush=True)); conn.commit()
+    except Exception:
+        traceback.print_exc()
+    try:
         import similar
         prog("neighbours", 0, 1, "Computing similar-book vectors for new works", force=True)
         similar.update_missing(conn, log=lambda *a: print(*a, flush=True))

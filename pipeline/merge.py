@@ -5,6 +5,7 @@ Works for the initial build (empty DB) and for adding/refreshing a library later
  * unmatched records are grouped into new works (common.load_groups), metadata is fetched (enrich.py) and inserted;
  * per-library availability rows, masks, authors, subjects, tags, FTS + fuzzy-spelling vocabulary are updated in place.
 """
+import html
 import json, re, sqlite3, time, zlib, math, datetime
 from collections import Counter, defaultdict
 from common import *
@@ -268,8 +269,9 @@ class Merger:
             for lib, r in members:
                 e = self.store.get(r.get("title_id"))
                 if e: break
-        title = (rep.get("title") or "").strip(); sub = (rep.get("subtitle") or "").strip() or None
+        title = html.unescape((rep.get("title") or "").strip()); sub = html.unescape((rep.get("subtitle") or "").strip()) or None
         author = rep.get("author") or (rep.get("creators") or [None])[0]
+        if author: author = html.unescape(author)
         wk = work_key(rep)
         if wk in self.wk_map or wk is None and False: wk = None
         rows, lm, am, fm = self.avail_rows(bid, members)
@@ -309,8 +311,9 @@ class Merger:
             c.execute("INSERT INTO book_text VALUES(?,?)", (bid, zlib.compress(desc.encode(), 6)))
             c.execute("INSERT INTO fts_desc(rowid, description) VALUES(?,?)", (bid, desc))
         # authors
-        seen = set()
+        seen = set(); lead_aid = None
         for name, role in creators:
+            name = html.unescape(name)
             nk = norm_author(name)
             if not nk or nk in seen: continue
             seen.add(nk)
@@ -320,6 +323,8 @@ class Merger:
                 c.execute("INSERT INTO author(id,name,norm) VALUES(?,?,?)", (aid, name, nk))
                 c.execute("INSERT INTO fts_author(rowid,name) VALUES(?,?)", (aid, name))
             c.execute("INSERT OR IGNORE INTO book_author VALUES(?,?,?)", (aid, bid, role))
+            if role == "Author" and (lead_aid is None or nk == norm_author(author or "")): lead_aid = aid
+        if lead_aid is not None: c.execute("UPDATE book SET author_id=? WHERE id=?", (lead_aid, bid))
         # subjects (genres)
         for sid, sname in subj:
             if sid not in self.subjects:

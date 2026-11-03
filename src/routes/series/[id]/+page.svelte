@@ -12,7 +12,7 @@
 
 <svelte:head><title>{r.series.name} — Series — Shelf</title></svelte:head>
 
-<nav class="mb-4 text-sm text-ink2"><a href="/series" class="hover:text-ink">← All series</a></nav>
+<nav aria-label="Breadcrumb" class="mb-4 text-sm text-ink2"><a href="/series" class="hover:text-ink">← All series</a></nav>
 
 <header class="mb-5">
   <p class="text-xs font-semibold uppercase tracking-[.14em] text-stamp">Series</p>
@@ -33,6 +33,7 @@
   </div>
 </header>
 
+<h2 class="sr-only">Books in this series</h2>
 <ol class="grid grid-cols-2 gap-x-2 gap-y-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6" data-testid="series-list">
   {#each r.items as b, i (b.id)}
     <li class="relative">

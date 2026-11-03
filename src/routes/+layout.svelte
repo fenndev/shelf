@@ -12,17 +12,17 @@
   const nav = [['/', 'Search'], ['/like', 'Find more like it'], ['/series', 'Series'], ['/saved', 'Saved'], ['/libraries', 'Libraries']];
 </script>
 
-<svelte:head><title>Shelf — ebook search across your libraries</title></svelte:head>
+<svelte:head><title>Shelf — ebook search at your library</title></svelte:head>
 
 <header class="sticky top-0 z-40 border-b border-rule bg-paper/90 backdrop-blur">
-  <div class="mx-auto flex h-14 max-w-[1400px] items-center gap-2 px-3 sm:gap-4 sm:px-4">
+  <div class="mx-auto flex min-h-14 max-w-[1400px] flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1.5 sm:flex-nowrap sm:gap-4 sm:px-4 sm:py-0">
     <a href="/" class="flex items-center gap-2 font-semibold tracking-tight" aria-label="Shelf home">
       <svg viewBox="0 0 32 32" class="h-7 w-7"><rect width="32" height="32" rx="7" fill="var(--ink)"/><path d="M8 24V9h4v15zM14 24V6h4v18zM20 24V11h4l1 13z" fill="var(--paper)"/><rect x="6" y="24" width="20" height="2" fill="var(--stamp)"/></svg>
       <span class="hidden text-lg sm:inline">Shelf</span>
     </a>
-    <nav class="ml-0 sm:ml-2 flex items-center gap-1 text-sm">
+    <nav aria-label="Main" class="order-last flex w-full flex-wrap items-center gap-0.5 text-sm sm:order-none sm:ml-2 sm:w-auto sm:flex-nowrap sm:gap-1">
       {#each nav as [href, label] (href)}
-        <a {href} class="rounded-md px-3 py-1.5 transition hover:bg-card {(href === '/' ? page.url.pathname === '/' || page.url.pathname.startsWith('/book') || page.url.pathname.startsWith('/author') : page.url.pathname.startsWith(href)) ? 'bg-card font-semibold' : 'text-ink2'}">{label}</a>
+        <a {href} class="rounded-md px-2.5 py-2 transition sm:px-3 sm:py-1.5 hover:bg-card {(href === '/' ? page.url.pathname === '/' || page.url.pathname.startsWith('/book') || page.url.pathname.startsWith('/author') : page.url.pathname.startsWith(href)) ? 'bg-card font-semibold' : 'text-ink2'}">{label}</a>
       {/each}
     </nav>
     <div class="ml-auto flex items-center gap-2">

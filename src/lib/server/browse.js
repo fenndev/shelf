@@ -72,7 +72,8 @@ export function seriesBooks(id, sp) {
   const langN = new Map();
   for (const r of rows.length ? rows : allRows) langN.set(r.lang, (langN.get(r.lang) || 0) + 1);
   const langs = [...langN].sort((a, b) => b[1] - a[1]);
-  const lang = f.lang[0] || langs[0]?.[0] || 'en';
+  // default: an explicit ?lang, else English when the series has an English edition (the reader's language), else the biggest one
+  const lang = f.lang[0] || (langN.has('en') ? 'en' : langs[0]?.[0]) || 'en';
   let items = dedupe(rows.filter((r) => r.lang === lang));
   // same volume number + same author and one title contains the other ("Dune" / "Dune (Deluxe Edition)") -> one entry
   const keep = [];
@@ -119,8 +120,8 @@ export function seriesIndex(sp) {
   const per = 48, pages = Math.max(1, Math.ceil(list.length / per));
   const page = Math.min(f.page, pages);
   const items = list.slice((page - 1) * per, page * per).map((s) => {
-    const top = db().prepare('SELECT id, author, author_id FROM book WHERE series_id=? ORDER BY (series_pos IS NULL), series_pos, pop DESC LIMIT 1').get(s.id);
-    return { id: s.id, name: s.name, n: inScope.get(s.id), total: s.n, author: top?.author, authorId: top?.author_id, coverId: top?.id };
+    const top = db().prepare('SELECT id, title, author, author_id, color FROM book WHERE series_id=? ORDER BY (series_pos IS NULL), series_pos, pop DESC LIMIT 1').get(s.id);
+    return { id: s.id, name: s.name, n: inScope.get(s.id), total: s.n, author: top?.author, authorId: top?.author_id, cover: top ? { id: top.id, title: top.title, author: top.author, cover: `/covers/${top.id}-s.webp`, color: top.color ? '#' + top.color : null } : null };
   });
   return { q: text, sort, scope: f.scope, slugs: f.slugs, total: list.length, page, pages, items };
 }

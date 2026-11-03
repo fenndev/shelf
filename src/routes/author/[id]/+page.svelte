@@ -12,7 +12,7 @@
 
 <svelte:head><title>Books by {r.author.name} — Shelf</title></svelte:head>
 
-<nav class="mb-4 text-sm text-ink2"><a href="/" class="hover:text-ink">← Search</a></nav>
+<nav aria-label="Breadcrumb" class="mb-4 text-sm text-ink2"><a href="/" class="hover:text-ink">← Search</a></nav>
 
 <header class="mb-5">
   <p class="text-xs font-semibold uppercase tracking-[.14em] text-stamp">Books by this author</p>
@@ -39,6 +39,7 @@
   {/if}
 </div>
 
+<h2 class="sr-only">Books by {r.author.name}</h2>
 <div class="grid grid-cols-2 gap-x-2 gap-y-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
   {#each r.items as b, i (b.id)}<BookCard book={b} libs={data.libs} eager={i < 6} />{/each}
 </div>

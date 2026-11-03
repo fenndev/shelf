@@ -20,7 +20,7 @@
 
 :root {
   --paper: #f2e7cd; --card: #f8f0dd; --ink: #162e38; --ink-2: #4a5d63; --rule: #d9cba9;
-  --stamp: #a8452c; --ok: #2f6b4f; --star: #b07a10;
+  --stamp: #a8452c; --ok: #2f6b4f; --star: #8a5d00;
   --shadow: 0 1px 0 rgba(22, 46, 56, 0.08), 0 8px 24px -12px rgba(22, 46, 56, 0.25);
 }
 @media (prefers-color-scheme: dark) {
@@ -50,6 +50,7 @@ body { font-family: var(--font-sans); min-height: 100dvh; -webkit-font-smoothing
 .chip:hover { border-color: var(--ink); }
 .chip.on { background: var(--ink); color: var(--paper); border-color: var(--ink); }
 .field { background: var(--card); border: 1px solid var(--rule); border-radius: 8px; color: var(--ink); }
+.field input:focus-visible, .field select:focus-visible { outline: none; }
 .field:focus-within { border-color: var(--stamp); box-shadow: 0 0 0 3px color-mix(in srgb, var(--stamp) 20%, transparent); }
 .skeleton { background: linear-gradient(90deg, var(--card), color-mix(in srgb, var(--rule) 60%, var(--card)), var(--card)); background-size: 200% 100%; animation: sk 1.2s linear infinite; }
 @keyframes sk { to { background-position: -200% 0; } }

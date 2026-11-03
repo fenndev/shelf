@@ -25,7 +25,7 @@ export const favs = {
   set(a) { localStorage.setItem('favs', JSON.stringify(a)); }
 };
 export function seriesLabel(name, pos) {
-  if (pos == null || !Number.isFinite(pos)) return name;
+  if (pos == null || !Number.isFinite(pos) || pos === 0) return name;   // "#0" is a catalogue placeholder, not a volume
   return `${name} #${Number.isInteger(pos) ? pos : +pos.toFixed(2)}`;
 }
 export function scopeText(f, n = 1) {

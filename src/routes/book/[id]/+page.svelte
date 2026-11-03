@@ -30,7 +30,7 @@
 
 <svelte:head><title>{b.title} — Shelf</title><meta name="description" content={b.description.slice(0, 160)} /></svelte:head>
 
-<nav class="mb-4 text-sm text-ink2"><a href="/" class="hover:text-ink" onclick={(e) => { if (history.length > 1) { e.preventDefault(); history.back(); } }}>← Back to search</a></nav>
+<nav aria-label="Breadcrumb" class="mb-4 text-sm text-ink2"><a href="/" class="hover:text-ink" onclick={(e) => { if (history.length > 1) { e.preventDefault(); history.back(); } }}>← Back to search</a></nav>
 
 <article class="grid gap-8 md:grid-cols-[260px_1fr] lg:grid-cols-[300px_1fr]" itemscope itemtype="https://schema.org/Book">
   <div class="mx-auto w-48 md:sticky md:top-20 md:w-full md:self-start">
@@ -42,7 +42,7 @@
   </div>
 
   <div class="min-w-0">
-    {#if b.series}<a href={b.seriesId ? `/series/${b.seriesId}` : `/?q=${encodeURIComponent(b.series)}&in=series`} class="text-xs font-semibold uppercase tracking-[.14em] text-stamp hover:underline" title="Series" data-testid="series-link"><span class="opacity-70">Series ·</span> {seriesLabel(b.series, b.seriesPos)}</a>{/if}
+    {#if b.series}<a href={b.seriesId ? `/series/${b.seriesId}` : `/?q=${encodeURIComponent(b.series)}&in=series`} class="text-xs font-semibold uppercase tracking-[.14em] text-stamp hover:underline" title="Series" data-testid="series-link"><span>Series ·</span> {seriesLabel(b.series, b.seriesPos)}</a>{/if}
     <h1 class="mt-1 text-3xl font-bold leading-tight tracking-tight sm:text-4xl" itemprop="name">{b.title}</h1>
     {#if b.subtitle}<p class="mt-1 text-lg text-ink2">{b.subtitle}</p>{/if}
     <p class="mt-2 text-lg">

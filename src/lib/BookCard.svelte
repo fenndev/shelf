@@ -1,6 +1,6 @@
 <script>
   import Cover from './Cover.svelte';
-  import { shortName, favs, seriesLabel } from './client.js';
+  import { shortName, favs, seriesLabel, langLabel } from './client.js';
   let { book, libs, scope = [], eager = false, why = null, onfav = null } = $props();
   const byId = $derived(new Map(libs.map((l) => [l.id, l])));
   const chips = $derived.by(() => {
@@ -32,10 +32,11 @@
   </div>
   <div class="min-w-0 px-0.5">
     <h3 class="line-clamp-2 text-[13px] font-semibold leading-snug text-ink"><a href="/book/{book.id}" class="before:absolute before:inset-0 before:z-[1] before:content-['']">{book.title}</a></h3>
-    {#if book.author}<p class="truncate text-xs text-ink2">{#if book.authorId}<a href="/author/{book.authorId}" class="relative z-10 hover:text-stamp hover:underline" title="Books by {book.author}">{book.author}</a>{:else}{book.author}{/if}</p>{/if}
-    {#if book.seriesId && book.series}<p class="truncate text-xs"><a href="/series/{book.seriesId}" class="relative z-10 font-medium text-stamp hover:underline" title="Series: {book.series}">{seriesLabel(book.series, book.seriesPos)}</a></p>{/if}
+    {#if book.author}<p class="text-xs text-ink2">{#if book.authorId}<a href="/author/{book.authorId}" class="relative z-10 block w-fit max-w-full truncate py-1 hover:text-stamp hover:underline" title="Books by {book.author}">{book.author}</a>{:else}<span class="block truncate py-1">{book.author}</span>{/if}</p>{/if}
+    {#if book.seriesId && book.series}<p class="text-xs"><a href="/series/{book.seriesId}" class="relative z-10 block w-fit max-w-full truncate py-1 font-medium text-stamp hover:underline" title="Series: {book.series}">{seriesLabel(book.series, book.seriesPos)}</a></p>{/if}
     {#if why}<p class="mt-0.5 truncate text-[11px] italic text-stamp">{why}</p>{/if}
     <div class="mt-1.5 flex flex-wrap items-center gap-1">
+      {#if book.lang && book.lang !== 'en'}<span class="rounded bg-rule px-1.5 py-px text-[10px] font-semibold leading-4 text-ink" title="Language: {langLabel(book.lang)}">{langLabel(book.lang)}</span>{/if}
       {#each chips.slice(0, 4) as c (c.l.id)}
         <span title="{c.l.name}: {c.avail ? 'available now' : 'waitlist'}"
           class="inline-flex items-center gap-1 rounded border px-1.5 py-px text-[10px] font-medium leading-4 {c.l.held ? 'border-ok/40 bg-ok/10' : 'border-rule'} {c.avail ? 'text-ok' : 'text-ink2'}">

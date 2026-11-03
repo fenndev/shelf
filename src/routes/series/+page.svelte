@@ -2,6 +2,7 @@
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
   import { nf, scopeText } from '#lib/client.js';
+  import Cover from '#lib/Cover.svelte';
   let { data } = $props();
   const r = $derived(data.r);
   let text = $derived(r.q);
@@ -34,7 +35,7 @@
   {#each r.items as s (s.id)}
     <li>
       <a href="/series/{s.id}" class="flex h-full items-center gap-3 rounded-lg border border-rule bg-card p-2.5 transition hover:border-ink">
-        <img src="/covers/{s.coverId}-s.webp" alt="" loading="lazy" width="48" height="72" class="h-[72px] w-12 shrink-0 rounded-[3px] bg-rule object-cover" onerror={(e) => (e.currentTarget.style.visibility = 'hidden')} />
+        <div class="w-12 shrink-0">{#if s.cover}<Cover book={s.cover} />{:else}<div class="aspect-[2/3] rounded-[3px] bg-rule"></div>{/if}</div>
         <span class="min-w-0">
           <span class="line-clamp-2 font-semibold leading-snug">{s.name}</span>
           <span class="block truncate text-xs text-ink2">{s.author || ''}</span>

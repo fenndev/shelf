@@ -44,9 +44,10 @@
 {#snippet head(t)}<h3 class="mb-2 mt-5 text-[11px] font-semibold uppercase tracking-[.14em] text-ink2">{t}</h3>{/snippet}
 
 <div class="text-sm">
+  <h2 class="sr-only">Filters</h2>
   <h3 class="mb-2 text-[11px] font-semibold uppercase tracking-[.14em] text-ink2">Libraries</h3>
   <div class="mb-2 flex flex-wrap gap-1.5">
-    {#if heldAny}<button class="chip" class:on={scopeKey === 'cards'} onclick={() => setScope('cards')}>My library</button>{/if}
+    {#if heldAny}<button class="chip" class:on={scopeKey === 'cards'} onclick={() => setScope('cards')}>At your library</button>{/if}
     <button class="chip" class:on={scopeKey === 'all'} onclick={() => setScope('all')}>All</button>
   </div>
   <ul class="space-y-0.5">
@@ -71,7 +72,7 @@
   {@render head('Genre')}
   <div class="flex flex-wrap gap-1.5">
     {#each (more.genre ? genres : genres.slice(0, 12)) as g (g.id)}
-      <button class="chip" class:on={p.genre.includes(String(g.id)) || p.genre.includes(g.id)} onclick={() => toggle('genre', g.id)}>{g.name}<span class="opacity-60">{nf.format(g.n)}</span></button>
+      <button class="chip" class:on={p.genre.includes(String(g.id)) || p.genre.includes(g.id)} onclick={() => toggle('genre', g.id)}>{g.name}<span class="opacity-80">{nf.format(g.n)}</span></button>
     {/each}
   </div>
   {#if genres.length > 12}<button class="mt-1.5 text-xs text-stamp underline-offset-2 hover:underline" onclick={() => (more.genre = !more.genre)}>{more.genre ? 'Show fewer' : `Show ${genres.length - 12} more`}</button>{/if}
@@ -83,7 +84,7 @@
       <div class="mb-1 text-xs font-medium text-ink2">{g.title}</div>
       <div class="flex flex-wrap gap-1.5">
         {#each (more[g.type] || tagQ ? g.arr : g.arr.slice(0, 8)) as t (t.id)}
-          <button class="chip" class:on={p.tag.includes(t.id)} onclick={() => toggle('tag', t.id)}>{t.name}<span class="opacity-60">{nf.format(t.n)}</span></button>
+          <button class="chip" class:on={p.tag.includes(t.id)} onclick={() => toggle('tag', t.id)}>{t.name}<span class="opacity-80">{nf.format(t.n)}</span></button>
         {/each}
       </div>
       {#if g.arr.length > 8 && !tagQ}<button class="mt-1 text-xs text-stamp hover:underline" onclick={() => (more[g.type] = !more[g.type])}>{more[g.type] ? 'Show fewer' : `Show ${g.arr.length - 8} more`}</button>{/if}
@@ -94,7 +95,7 @@
     {@render head('Language')}
     <div class="flex flex-wrap gap-1.5">
       {#each facets.languages as l (l.code)}
-        <button class="chip" class:on={p.lang.includes(l.code)} onclick={() => toggle('lang', l.code)}>{l.name}<span class="opacity-60">{nf.format(l.n)}</span></button>
+        <button class="chip" class:on={p.lang.includes(l.code)} onclick={() => toggle('lang', l.code)}>{l.name}<span class="opacity-80">{nf.format(l.n)}</span></button>
       {/each}
     </div>
   {/if}
@@ -102,7 +103,7 @@
     {@render head('Format')}
     <div class="flex flex-wrap gap-1.5">
       {#each facets.formats as f (f.code)}
-        <button class="chip" class:on={p.fmt.includes(f.code)} onclick={() => toggle('fmt', f.code)}>{f.name}<span class="opacity-60">{nf.format(f.n)}</span></button>
+        <button class="chip" class:on={p.fmt.includes(f.code)} onclick={() => toggle('fmt', f.code)}>{f.name}<span class="opacity-80">{nf.format(f.n)}</span></button>
       {/each}
     </div>
   {/if}

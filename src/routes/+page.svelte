@@ -19,7 +19,7 @@
   let res = $state(untrack(() => data.result));
   let items = $state(untrack(() => data.result.items));
   let facets = $state(untrack(() => data.result.facets));
-  let pageNo = $state(1), loading = $state(false), more = $state(false), err = $state('');
+  let pageNo = $state(untrack(() => data.result.page) || 1), loading = $state(false), more = $state(false), err = $state('');
   let drawer = $state(false), box, sentinel = $state();
   const libs = $derived(data.libs);
   const hasQuery = $derived(p.q.trim().length > 0);
@@ -37,7 +37,7 @@
       const r = await (await fetch('/api/search?' + qs, { signal: ctl.signal })).json();
       if (my !== seq) return;
       res = r; err = '';
-      items = reset ? r.items : [...items, ...r.items];
+      if (reset) items = r.items; else { const seen = new Set(items.map((x) => x.id)); items = [...items, ...r.items.filter((x) => !seen.has(x.id))]; }
       if (r.facets) facets = r.facets;
       if (reset) { const s = u.toString(); replaceState(s ? '?' + s : page.url.pathname, page.state); }
     } catch (e) { if (e.name !== 'AbortError') err = 'Search failed — ' + e.message; }
@@ -70,11 +70,12 @@
   const tryThese = ['harry poter sorcerer', 'brandon sanderson', '9780316769488', 'author: le guin', 'cozy mystery', 'dune'];
 </script>
 
-<svelte:head><title>{p.q ? p.q + ' — Shelf' : 'Shelf — ebook search across your libraries'}</title></svelte:head>
+<svelte:head><title>{p.q ? p.q + ' — Shelf' : 'Shelf — ebook search at your library'}</title></svelte:head>
 
 <section class="mx-auto mb-5 max-w-3xl {dirty ? '' : 'pt-6 text-center'}">
+  {#if dirty}<h1 class="sr-only">Search results</h1>{/if}
   {#if !dirty}
-    <h1 class="text-3xl font-bold tracking-tight sm:text-4xl">Every ebook at your libraries, <span class="text-stamp">one search.</span></h1>
+    <h1 class="text-3xl font-bold tracking-tight sm:text-4xl">Every ebook at your library, <span class="text-stamp">one search.</span></h1>
     <p class="mx-auto mt-2 max-w-xl text-ink2">{nf.format(data.stats.books)} ebooks across {data.stats.libraries} libraries. Search by title, author, ISBN or “books like…”.</p>
   {/if}
   <div class="{dirty ? '' : 'mt-5'} text-left">
@@ -110,8 +111,8 @@
       </button>
       <div class="text-sm text-ink2" data-testid="count">
         <b class="text-ink tabular-nums">{res.total >= 2500 && res.capped ? '2,500+' : nf.format(res.total)}</b> {res.total === 1 ? 'book' : 'books'}
-        {#if hasQuery}for “{p.q}”{/if} <span class="hidden sm:inline">{scopeLabel}</span>
-        <span class="ml-1 text-xs opacity-60" title="server time">{Math.round(res.ms)} ms</span>
+        {#if hasQuery}for “{p.q}”{/if} <span class="hidden sm:inline">{scopeLabel}</span>{#if res.merged}<span class="text-xs" title="Other editions of the same title by the same author are folded into one result"> · {res.merged} duplicate {res.merged === 1 ? 'edition' : 'editions'} merged</span>{/if}
+        <span class="ml-1 text-xs text-ink2" title="server time">{Math.round(res.ms)} ms</span>
       </div>
       {#if viaNote}<span class="stamp">{viaNote}</span>{/if}
       <div class="ml-auto flex items-center gap-2 text-sm">
@@ -125,6 +126,8 @@
     {#if res.via === 'similar' && res.like}
       <p class="mb-3 text-sm">Books similar to <a class="font-semibold text-stamp underline underline-offset-2" href="/book/{res.like.id}">{res.like.title}</a>{#if res.like.author}{" "}<span class="text-ink2">by {res.like.author}</span>{/if}</p>
     {/if}
+    {#if res.weak}<p class="mb-3 text-sm" role="status" data-testid="weak">No close match for “{res.q}” — these are the nearest look-alikes.</p>{/if}
+    {#if res.note && res.items.length}<p class="mb-3 text-sm text-ink2" role="status" data-testid="note">{res.note}</p>{/if}
     {#if res.didYouMean}
       <p class="mb-3 text-sm">Showing results for <button class="font-semibold text-stamp underline underline-offset-2" onclick={() => { p.q = res.didYouMean; run(true); }}>{res.didYouMean}</button> <span class="text-ink2">(search was “{res.q}”)</span></p>
     {/if}
@@ -143,6 +146,7 @@
 
     {#if err}<p class="rounded border border-stamp/50 bg-stamp/10 p-3 text-sm">{err}</p>{/if}
 
+    <h2 class="sr-only">Results</h2>
     <div class="grid grid-cols-2 gap-x-2 gap-y-3 transition-opacity sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 {loading ? 'opacity-50' : ''}">
       {#each items as b, i (b.id)}<BookCard book={b} {libs} eager={i < 6} />{/each}
       {#if more}{#each Array(6) as _, i (i)}<div class="p-2"><div class="skeleton aspect-[2/3] rounded"></div><div class="skeleton mt-2 h-3 w-4/5 rounded"></div></div>{/each}{/if}

@@ -75,7 +75,7 @@
       <button class="chip" class:on={p.genre.includes(String(g.id)) || p.genre.includes(g.id)} onclick={() => toggle('genre', g.id)}>{g.name}<span class="opacity-80">{nf.format(g.n)}</span></button>
     {/each}
   </div>
-  {#if genres.length > 12}<button class="mt-1.5 text-xs text-stamp underline-offset-2 hover:underline" onclick={() => (more.genre = !more.genre)}>{more.genre ? 'Show fewer' : `Show ${genres.length - 12} more`}</button>{/if}
+  {#if genres.length > 12}<button class="link-btn mt-1.5 text-xs text-stamp underline-offset-2 hover:underline" onclick={() => (more.genre = !more.genre)}>{more.genre ? 'Show fewer' : `Show ${genres.length - 12} more`}</button>{/if}
 
   {@render head('Tags')}
   <input type="search" bind:value={tagQ} placeholder="Filter tags…" class="field mb-2 w-full px-2.5 py-1.5 text-xs outline-none" />
@@ -87,7 +87,7 @@
           <button class="chip" class:on={p.tag.includes(t.id)} onclick={() => toggle('tag', t.id)}>{t.name}<span class="opacity-80">{nf.format(t.n)}</span></button>
         {/each}
       </div>
-      {#if g.arr.length > 8 && !tagQ}<button class="mt-1 text-xs text-stamp hover:underline" onclick={() => (more[g.type] = !more[g.type])}>{more[g.type] ? 'Show fewer' : `Show ${g.arr.length - 8} more`}</button>{/if}
+      {#if g.arr.length > 8 && !tagQ}<button class="link-btn mt-1 text-xs text-stamp hover:underline" onclick={() => (more[g.type] = !more[g.type])}>{more[g.type] ? 'Show fewer' : `Show ${g.arr.length - 8} more`}</button>{/if}
     </div>
   {/each}
 

@@ -60,3 +60,7 @@ body { font-family: var(--font-sans); min-height: 100dvh; -webkit-font-smoothing
 
 .stamp:not(.btn) { display: inline-block; border: 1px solid var(--stamp); color: var(--stamp); border-radius: 3px; padding: 0 .4rem;
   font-size: .62rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; transform: rotate(-2deg); }
+
+/* minimum 24x24 CSS px targets (WCAG 2.5.8): native checkboxes and the text-style toggle buttons ("Show N more", "Read more") */
+input[type='checkbox'] { width: 1.5rem; height: 1.5rem; flex: none; }
+.link-btn { display: inline-flex; align-items: center; min-height: 1.5rem; }

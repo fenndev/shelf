@@ -64,7 +64,7 @@
     {#if b.description}
       <div class="relative mt-5 max-w-3xl">
         <p class="whitespace-pre-line leading-relaxed {long && !expanded ? 'line-clamp-6' : ''}" itemprop="description">{b.description}</p>
-        {#if long}<button class="mt-1 text-sm font-medium text-stamp hover:underline" onclick={() => (expanded = !expanded)}>{expanded ? 'Show less' : 'Read more'}</button>{/if}
+        {#if long}<button class="link-btn mt-1 text-sm font-medium text-stamp hover:underline" onclick={() => (expanded = !expanded)}>{expanded ? 'Show less' : 'Read more'}</button>{/if}
       </div>
     {/if}
 

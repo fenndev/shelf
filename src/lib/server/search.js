@@ -1,5 +1,6 @@
-import { q, db, fresh, memo, libraries, libById, totalBooks } from './db.js';
+import { q, db, fresh, memo, cache, libraries, libById, totalBooks } from './db.js';
 import { similarBooks } from './similar.js';
+import { getCSR, tally, topN } from './csr.js';
 import { words, fold, dl, isbn13, looksLikeIsbn, coverUrl } from './util.js';
 
 const COLS = 'b.id,b.title,b.subtitle,b.author,b.series,b.pub_date,b.lang,b.cov,b.rid,b.color,b.pop,b.n_libs,b.lib_mask,b.avail_mask,b.fmt_mask,b.isbn,b.author_id,b.series_id,b.series_pos';
@@ -84,6 +85,7 @@ function filterSql(f) {
   const flat = (cl) => ({ where: cl.length ? ' AND ' + cl.map((c) => c[0]).join(' AND ') : '', params: cl.flatMap((c) => c.slice(1)) });
   const out = flat(pageClauses);
   out.any = pageClauses.length > 0;
+  out.maskOnly = base.length === 1 && !!f.mask && !facets.length;     // scope is the only filter -> facets can be tallied from in-memory columns
   out.single = facets.length === 1 && pageClauses.length === 1 ? facets[0].n : null;
   if (facets.length) {
     const d = facets.reduce((a, x) => (x.n < a.n ? x : a));
@@ -283,6 +285,52 @@ export function facetsFor(ids, f, approx = false) {
   for (const t of tagRows) if (tags[t.type] && tags[t.type].length < (t.type === 'bisac' ? 40 : 20)) tags[t.type].push(t);
   return packFacets({ lang, libN, fmtN, genres, tags, approx, f });
 }
+/** Exact facets over every book matching a browse filter (no 3,000-row cap): group-by for language/library/format, typed-array tally for genres and tags. */
+function exactFacets(fs, f) {
+  const csr = getCSR();
+  const libs = libraries(), fmts = formats();
+  const lang = new Map(), libN = new Map(), fmtN = new Map();
+  let ids;
+  if (fs.maskOnly) {                                   // pure in-memory pass over the columns
+    const mask = f.mask, out = [], lc = new Map(), libC = new Int32Array(libs.length), fmC = new Int32Array(fmts.length);
+    const lbit = libs.map((l) => 2 ** l.id), fbit = fmts.map((x) => 2 ** x.id);
+    const small = lbit.concat(fbit).every((b) => b < 2 ** 30);       // bit ops are safe (and fast) while every bit fits in 30 bits
+    for (let id = 1; id <= csr.maxBook; id++) {
+      if (!csr.have[id] || (csr.lib[id] & mask) === 0) continue;
+      out.push(id);
+      const lg = csr.lang[id]; lc.set(lg, (lc.get(lg) || 0) + 1);
+      const lm = csr.lib[id], fm = csr.fmt[id];
+      if (small) {
+        for (let i = 0; i < lbit.length; i++) if ((lm & lbit[i]) !== 0) libC[i]++;
+        for (let i = 0; i < fbit.length; i++) if ((fm & fbit[i]) !== 0) fmC[i]++;
+      } else {
+        for (let i = 0; i < libs.length; i++) if (hasBit(lm, libs[i].id)) libC[i]++;
+        for (let i = 0; i < fmts.length; i++) if (hasBit(fm, fmts[i].id)) fmC[i]++;
+      }
+    }
+    ids = Int32Array.from(out);
+    cache.set('cnt:' + fs.where + JSON.stringify(fs.params), ids.length);   // the exact total falls out of the same pass
+    for (const [k, n] of lc) lang.set(csr.langs[k], n);
+    libs.forEach((l, i) => libC[i] && libN.set(l.id, libC[i]));
+    fmts.forEach((x, i) => fmC[i] && fmtN.set(x.code, fmC[i]));
+  } else {
+    ids = Int32Array.from(q(`SELECT b.id FROM book b WHERE 1=1${fs.where}`).pluck().all(...fs.params));
+    for (const r of q(`SELECT b.lang, b.lib_mask, b.fmt_mask, count(*) c FROM book b WHERE 1=1${fs.where} GROUP BY b.lang, b.lib_mask, b.fmt_mask`).all(...fs.params)) {
+      lang.set(r.lang, (lang.get(r.lang) || 0) + r.c);
+      for (const l of libs) if (hasBit(r.lib_mask, l.id)) libN.set(l.id, (libN.get(l.id) || 0) + r.c);
+      for (const x of fmts) if (hasBit(r.fmt_mask, x.id)) fmtN.set(x.code, (fmtN.get(x.code) || 0) + r.c);
+    }
+  }
+  const sc = tally(csr.subj, ids, csr.maxS);
+  const top = topN(sc, 60);
+  const names = new Map(db().prepare(`SELECT id, name FROM subject WHERE id IN (${ID_LIST})`).all(JSON.stringify(top.map((x) => x[0]))).map((r) => [r.id, r.name]));
+  const genres = top.map(([id, n]) => ({ id, name: names.get(id), n }));
+  const tm = memo('tagmeta', () => new Map(q("SELECT id, type, name FROM tag WHERE n >= 5 AND type IN ('audience','bisac','series','publisher')").all().map((r) => [r.id, r])));
+  const tc = tally(csr.tag, ids, csr.maxT);
+  const tags = { audience: [], bisac: [], series: [], publisher: [] };
+  for (const [id, n] of topN(tc, 20000)) { const m = tm.get(id); if (m && tags[m.type].length < (m.type === 'bisac' ? 40 : 20)) tags[m.type].push({ id, type: m.type, name: m.name, n }); }
+  return packFacets({ lang, libN, fmtN, genres, tags, approx: false, f });
+}
 function packFacets({ lang, libN, fmtN, genres, tags, approx, f }) {
   const libs = libraries();
   return {
@@ -450,13 +498,12 @@ function browse(res, f, fs, t0) {
   const rows = q(sql).all(...fs.params, f.per, start);
   res.items = rows.map(card);
   const key = 'cnt:' + fs.where + JSON.stringify(fs.params);
+  if (fs.maskOnly) memo('fac:' + key, () => exactFacets(fs, f));   // fills the total as a side effect (cheaper than a COUNT(*))
   res.total = fs.single != null ? fs.single : fs.count ? memo(key, () => q(fs.count.sql).get(...fs.count.params).c)
     : fs.any ? memo(key, () => q(`SELECT count(*) c FROM book b WHERE 1=1${fs.where}`).get(...fs.params).c) : totalBooks();
   if (!fs.any) res.facets = globalFacets();
   else {
-    const cap = 3000;
-    const ids = memo('ids:' + key + sort, () => q(`SELECT b.id FROM book b WHERE 1=1${fs.where} ORDER BY ${order} LIMIT ${cap}`).all(...fs.params).map((r) => r.id));
-    res.facets = memo('fac:' + key + sort, () => facetsFor(ids, f, res.total > cap));
+    res.facets = memo('fac:' + key, () => exactFacets(fs, f));
   }
   res.ms = performance.now() - t0;
   return res;
@@ -525,3 +572,8 @@ export function homeStats() {
 }
 
 export { COLS, filterSql, ID_LIST };
+
+/** build the in-memory facet columns and the default-scope facets right after start-up so the first library-filter request is fast */
+export function warmFacets() {
+  try { fresh(); getCSR(); search(new URLSearchParams()); } catch (e) { console.error('warmFacets', e.message); }
+}

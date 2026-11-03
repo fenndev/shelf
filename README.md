@@ -3,7 +3,7 @@
 SvelteKit 3 (Svelte 5) + Tailwind v4 front end over a single SQLite file (FTS5 + trigram + spell index + kNN "similar" index).
 Inspired by library.nomadovernormal.com. Data comes from OverDrive's public, unauthenticated "thunder" API (the one Libby's web app uses).
 
-Default libraries: Tacoma (tpl), Pierce County (pcls), King County (kcls) — "my cards" — plus Seattle (spl) and Puyallup / WA Anytime Library.
+Default libraries: Tacoma (tpl), Pierce County (pcls), King County (kcls) — "my library" — plus Seattle (spl) and Puyallup / WA Anytime Library.
 Any of the ~13,000 OverDrive libraries can be added by name from the UI or CLI.
 
 ## Run
@@ -41,14 +41,14 @@ The crawl itself (`../crawl.py`) is the original crawler; it now has a `progress
 | Similar to | `/api/similar/:id`, precomputed kNN over TF-IDF/SVD of title, subjects, tags, description; also "books like X" typed in the search box |
 | Genre | broad OverDrive subjects (Fantasy, Thriller...) |
 | Tags | source data only: BISAC (readable labels), audience, series, language, publisher (`book_tags(book_id, tag_id, source)` with the type on `tag.type`); only tags on >=5 books are shown in the filter UI |
-| Filters | language, format, year range, library (multi-select, "my cards", "all"), "available now" |
+| Filters | language, format, year range, library (multi-select, "my library", "all"), "available now" |
 | Sort | best match / popular, newest, oldest, title, author |
 | UI | search-as-you-type (debounced), URL state, infinite scroll, faceted counts, dark mode, saved list (localStorage), live availability on the book page |
 
 ## Adding / refreshing libraries
 
 **UI:** `/libraries` -> type a name ("Sno-Isle", "Multnomah") -> Find -> pick a candidate (each is verified live against Libby with its ebook count) -> Add.
-Progress (crawl -> enrich -> merge) shows in the card and Recent jobs. "I have a card" toggles which libraries count for "my cards".
+Progress (crawl -> enrich -> merge) shows in the card and Recent jobs. "One of my libraries" toggles which libraries count as "my library" (shown as "at your library" in results).
 
 **CLI:**
 ```bash
@@ -79,7 +79,7 @@ Detached restart/rebuild of the production server: `setsid nohup ./restart.sh bu
 * Availability counts are a snapshot from crawl time; the book page fetches live availability per library.
 * Facet counts are exact for unfiltered browse and for text-result sets <=2,500; for filtered browse over large sets they are computed on the top 3,000 matches (UI flags "approximate").
 * Duplicate editions of the same title with different ISBNs/reserve ids are only partly merged.
-* Hoopla, non-OverDrive catalogs are not covered. Only ebooks (no audiobooks) are crawled.
+* Hoopla is intentionally not covered: SPL and KCLS license Hoopla only for comics, video and music, not ebooks or audiobooks (those come through OverDrive, already covered). Other non-OverDrive catalogs are not covered either. Only ebooks (no audiobooks) are crawled.
 * DB is ~0.95 GB (was 1.12 GB). Breakdown: descriptions + their FTS index ~260 MB, work/edition/availability tables ~330 MB, title/author/subject/extra FTS ~200 MB, similar-neighbour blobs ~42 MB, spell index ~25 MB. Everything except descriptions is ~650 MB, so going under 500 MB would mean dropping features (descriptions, description search or the similar index). Already done: no stored text for FTS (contentless), `prefix='2'` only, trigram index on title+subtitle only, tag type/source not repeated per row, VACUUM.
 * A library can hold several editions (reserve ids) of one work; the detail page shows the most borrowable edition per library ("best of N editions").
-* SvelteKit 3 needs the `$lib` alias in `vite.config.js` (deprecated warning at build).
+* SvelteKit 3 removed the built-in `$lib`; the app imports `#lib/...` via the `imports` map in `package.json` (no deprecation warning).

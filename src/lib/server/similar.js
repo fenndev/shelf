@@ -11,7 +11,7 @@
  * The index is cached in memory and keyed on meta.embed_version (bumped whenever embeddings are written), NOT on SQLite's
  * data_version, which changes constantly while the crawler writes.
  */
-import { q, db, libraries } from './db.js';
+import { q, db, libraries, memo } from './db.js';
 import { titleKey } from './util.js';
 
 const D = 256;
@@ -121,7 +121,7 @@ const ID_LIST = 'SELECT value FROM json_each(?)';
  * @param limit max items
  * @param helpers { COLS, card, filterSql }  passed in by search.js (avoids a circular import)
  */
-export function similarBooks(id, filt, limit, { COLS, card, filterSql }) {
+function computeSimilar(id, filt, limit, { COLS, card, filterSql }) {
   const t0 = performance.now();
   const base = q(`SELECT ${COLS} FROM book b WHERE b.id=?`).get(id);
   if (!base) return null;
@@ -221,6 +221,13 @@ export function similarBooks(id, filt, limit, { COLS, card, filterSql }) {
     r.why = w.slice(0, 2).join(' · ');
   });
   return { base: card(base), items: out.map((r) => ({ ...card(r), why: r.why, score: +r.score.toFixed(3) })), ms: performance.now() - t0 };
+}
+
+/** memoised per (book, filters, limit); dropped with everything else in db.cache whenever the DB changes (availability, new works) */
+export function similarBooks(id, filt, limit, deps) {
+  const t0 = performance.now();
+  const r = memo(`sim:${id}:${limit}:${JSON.stringify(filt)}`, () => computeSimilar(id, filt, limit, deps));
+  return r && { ...r, ms: performance.now() - t0 };
 }
 
 /** warm the in-memory index right after server start so the first request isn't slow */

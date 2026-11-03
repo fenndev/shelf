@@ -2,38 +2,27 @@
  *  (same normalised title + language = one entry; the representative is the one in most libraries, then most popular). */
 import { db, q, fresh, memo, libraries } from './db.js';
 import { COLS, card, parseFilters, filterSql, ID_LIST } from './search.js';
-import { titleKey, nearTwin, tw } from './util.js';
+import { titleKey, clusterWorks, sameWork, sameTitleLoose, isCombo } from './util.js';
 
 const PAGE = 48;
 
 function dedupe(rows) {
-  const best = new Map();
-  for (const r of rows) {
-    const k = titleKey(r.title) + '|' + r.lang;
-    const e = best.get(k);
-    if (!e) best.set(k, { r, n: 1 });
-    else {
-      e.n++;
-      const better = r.n_libs > e.r.n_libs || (r.n_libs === e.r.n_libs && r.pop > e.r.pop);
-      if (better) e.r = r;
-    }
-  }
-  return [...best.values()].map((e) => ({ ...e.r, _eds: e.n }));
+  return clusterWorks(rows, (r) => titleKey(r.title) + '|' + r.lang).map((cl) => {
+    let best = cl[0];
+    for (const r of cl) if (r.n_libs > best.n_libs || (r.n_libs === best.n_libs && r.pop > best.pop)) best = r;
+    return { ...best, _eds: cl.length };
+  });
 }
 
 /** Same title (normalised) by the same author in several languages ("Dune" x3) -> one entry, in English when there is one, else the one
  *  in most libraries; the other languages ride along as _langs for a "+N languages" note. */
 function foldLanguages(items) {
-  const groups = new Map();
-  for (const r of items) { const k = titleKey(r.title); const g = groups.get(k); if (g && k.length > 3) g.push(r); else groups.set(k + (g ? '#' + r.id : ''), [r]); }
-  const out = [];
-  for (const g of groups.values()) {
-    if (g.length === 1) { out.push(g[0]); continue; }
-    g.sort((a, b) => (b.lang === 'en') - (a.lang === 'en') || b.n_libs - a.n_libs || b.pop - a.pop);
+  return clusterWorks(items, (r) => { const k = titleKey(r.title); return k.length > 3 ? k : k + '#' + r.id; }).map((g) => {
+    if (g.length === 1) return g[0];
+    g = [...g].sort((a, b) => (b.lang === 'en') - (a.lang === 'en') || b.n_libs - a.n_libs || b.pop - a.pop);
     const [rep, ...rest] = g;
-    out.push({ ...rep, _eds: g.reduce((n, x) => n + x._eds, 0), _langs: [...new Set(rest.map((x) => x.lang).filter((l) => l && l !== rep.lang))] });
-  }
-  return out;
+    return { ...rep, _eds: g.reduce((n, x) => n + x._eds, 0), _langs: [...new Set(rest.map((x) => x.lang).filter((l) => l && l !== rep.lang))] };
+  });
 }
 
 const SORT = {
@@ -90,18 +79,16 @@ export function seriesBooks(id, sp) {
   // default: an explicit ?lang, else English when the series has an English edition (the reader's language), else the biggest one
   const lang = f.lang[0] || (langN.has('en') ? 'en' : langs[0]?.[0]) || 'en';
   let items = dedupe(rows.filter((r) => r.lang === lang));
-  // same volume number + same author and one title contains the other ("Dune" / "Dune (Deluxe Edition)") -> one entry
+  // the same book at the same position under a slightly different title ("Hobbit" / "Hobbitus Ille", a bundle containing it): only when the titles really
+  // are close (see sameTitleLoose); distinct books that happen to share a duplicated position + author stay separate
   const keep = [];
   items.sort((a, b) => (a.series_pos ?? 1e9) - (b.series_pos ?? 1e9) || b.n_libs - a.n_libs || b.pop - a.pop);
+  const sameAuthor = (x, y) => (x.author_id ?? x.author) === (y.author_id ?? y.author);
   for (const r of items) {
-    const k = titleKey(r.title);
-    const twin = r.series_pos != null && keep.find((x) => x.series_pos === r.series_pos && (x.author || '') === (r.author || '') && (titleKey(x.title).includes(k) || k.includes(titleKey(x.title))));
-    if (twin) twin._eds += r._eds; else keep.push(r);
-  }
-  // the same book under a slightly different title (Hobbit / Hobbitus Ille): same position, same first author, near-identical title words
-  for (let i = keep.length - 1; i > 0; i--) {
-    const r = keep[i], twin = keep.slice(0, i).find((x) => x.series_pos === r.series_pos && x.series_pos != null && x.author_id === r.author_id && nearTwin(tw(x.title), tw(r.title)));
-    if (twin) { twin._eds += r._eds; keep.splice(i, 1); }
+    const i = r.series_pos == null ? -1 : keep.findIndex((x) => x.series_pos === r.series_pos && sameAuthor(x, r) && (sameWork(x, r) || sameTitleLoose(x, r)));
+    if (i < 0) { keep.push(r); continue; }
+    const x = keep[i];
+    if (isCombo(x.title) && !isCombo(r.title)) { r._eds += x._eds; keep[i] = r; } else x._eds += r._eds;   // a bundle folds into the book it contains, not the other way round
   }
   // an omnibus (titled like the series itself) sharing a volume number with a real volume is listed unnumbered, after the volumes
   const sk = titleKey(s.name || '');

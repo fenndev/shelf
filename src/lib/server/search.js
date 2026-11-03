@@ -1,7 +1,7 @@
 import { q, db, fresh, memo, cache, libraries, libById, totalBooks } from './db.js';
 import { similarBooks } from './similar.js';
 import { getCSR, tally, topN } from './csr.js';
-import { sameAuthorish, words, fold, dl, isbn13, isbnDigits, isbn13Ok, isbn10Ok, isbn13Check, coverUrl, titleKey } from './util.js';
+import { sameAuthorish, sameWork, words, fold, dl, isbn13, isbnDigits, isbn13Ok, isbn10Ok, isbn13Check, coverUrl, titleKey } from './util.js';
 
 const COLS = 'b.id,b.title,b.subtitle,b.author,b.series,b.pub_date,b.lang,b.cov,b.rid,b.color,b.pop,b.n_libs,b.lib_mask,b.avail_mask,b.fmt_mask,b.isbn,b.author_id,b.series_id,b.series_pos';
 const SORTS = {
@@ -515,8 +515,9 @@ export function search(sp, { mode = 'all' } = {}) {
     for (const r of rows) {
       const k = titleKey(r.title) + '|' + r.lang;
       const list = seen.get(k) || [];
-      if (k.length > 6 && list.some((a) => sameAuthorish(a, r.author))) continue;       // also spelling variants: "Mary W. Shelley" / "Mary Shelly"
-      list.push(r.author); seen.set(k, list); rows[w++] = r;
+      // same work (not another volume: "Kaguya-sama: Love Is War, Volume 2") by the same author, also under a spelling variant ("Mary W. Shelley" / "Mary Shelly")
+      if (k.length > 6 && list.some((a) => sameAuthorish(a.author, r.author) && sameWork(a, r))) continue;
+      list.push(r); seen.set(k, list); rows[w++] = r;
     }
     if (w < rows.length) { res.merged = rows.length - w; rows.length = w; } }
   res.total = rows.length; res.capped = ids.length >= CAP;

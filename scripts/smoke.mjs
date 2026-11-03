@@ -110,6 +110,30 @@ try {
   } else skip('series page', 'The Hobbit has no series id');
   ok('/series?q=harry renders', (await get('/series?q=harry')).s === 200);
   ok('/series index uses the shared cover fallback (no inline onerror hide)', !/onerror="this\.style/.test((await get('/series')).t));
+  /* ---- N9: distinct volumes never merge; N10: different people are not "spelling variants"; N11: the series twin-drop keeps distinct books */
+  console.log('volumes, authors and twins');
+  const bookLinks = (t) => new Set([...t.matchAll(/href="\/book\/(\d+)/g)].map((m) => m[1])).size;
+  r = await search({ q: 'kaguya-sama love is war', per: '48' });
+  ok('N9: search "kaguya-sama love is war" lists the volumes separately (not "1 result, 27 merged")', (r?.total || 0) >= 20, `total=${r?.total} merged=${r?.merged}`);
+  { const sid = r?.items?.find((i) => /^Kaguya-sama: Love Is War, Volume/.test(i.title))?.seriesId;
+    if (sid) { x = await get(`/series/${sid}`); ok('N9: the Kaguya-sama series page shows every volume, not one card', x.s === 200 && bookLinks(x.t) >= 20, `cards=${bookLinks(x.t)}`); } else skip('N9 series page', 'Kaguya-sama not in this index'); }
+  r = await search({ q: 'pokemon adventures', per: '48' });
+  ok('N9: "pokemon adventures" shows many numbered volumes', (r?.total || 0) >= 20, `total=${r?.total}`);
+  r = await search({ q: 'frankenstein', per: '48' });
+  ok('N9 (no regression): same-work editions still collapse for "frankenstein"', (r?.merged || 0) > 0 || (r?.total || 0) < 60, `merged=${r?.merged}`);
+  r = await search({ q: 'cabin fever', per: '48' });
+  { const au = (r?.items || []).filter((i) => /^cabin fever$/i.test(i.title)).map((i) => i.author);
+    ok('N10: "cabin fever" keeps Mandy Smith and Michael Smith as different authors', au.includes('Mandy Smith') && au.includes('Michael Smith'), JSON.stringify(au)); }
+  r = await search({ q: 'frankenstein mary shelley', per: '48' });
+  ok('N10 (no regression): "Mary Shelley" spelling variants still merge', (r?.merged || 0) > 0 || (r?.items || []).filter((i) => /^frankenstein$/i.test(i.title) && /shel/i.test(i.author || '')).length <= 3);
+  for (const [qn, ta, tb] of [['pride unleashed', 'Pride Unleashed', 'Pride\'s Pursuit'], ['noble satyr', 'Noble Satyr', 'Satyr\'s Son'], ['small magics', 'Small Magics', 'Magic Slays']]) {
+    const f = await search({ q: qn });
+    const sid = f?.items?.find((i) => i.title === ta)?.seriesId;
+    if (!sid) { skip(`N11: ${ta} / ${tb}`, 'not in this index'); continue; }
+    x = await get(`/series/${sid}`);
+    ok(`N11: the series page keeps both "${ta}" and "${tb}" (distinct books at one position)`, x.t.includes(ta) && (x.t.includes(tb) || x.t.includes(tb.replace("'", '&#39;'))));
+  }
+  ok('N11 (no regression): /series/73 still has no Hobbitus Ille twin', !/Hobbitus Ille/.test((await get(`/series/${ser}`)).t));
   ok('unknown author → 404', (await get('/author/999999999')).s === 404);
   ok('unknown series → 404', (await get('/series/999999999')).s === 404);
 
@@ -164,6 +188,9 @@ try {
     x = await get('/api/admin', { headers: { ...fwd, cookie: ck } });
     ok('GET /api/admin with the cookie → canAdmin true (what the unlock form verifies)', x.j?.canAdmin === true);
     x = await post('/api/admin', { logout: true }, { ...fwd, cookie: ck });
+    { const sc2 = x.r.headers.get('set-cookie') || '';
+      ok('N8: logout clears the cookie with the same attributes as set (Path, HttpOnly, SameSite) and Max-Age=0', /shelf_admin=;/.test(sc2) && /max-age=0/i.test(sc2) && /path=\//i.test(sc2) && /httponly/i.test(sc2) && /samesite=strict/i.test(sc2), sc2);
+      ok('N8: the logout cookie has the same Secure flag as the login cookie', /;\s*secure/i.test(sc2) === /;\s*secure/i.test(sc), sc2); }
     x = await post('/api/libraries', { action: 'bogus' }, { ...fwd, cookie: ck });
     ok('after logout the old cookie is revoked server-side → 403', x.s === 403, `(${x.s})`);
     let sawBackoff = false, ra = null;
@@ -174,6 +201,11 @@ try {
     await sleep(Math.max(1, Number(ra) || 1) * 1000 + 2500);
     x = await post('/api/libraries', { action: 'bogus' }, { ...fwd, 'x-admin-token': tok });
     ok('after the backoff the right token works again and clears it', x.s === 400, `(${x.s})`);
+    { const codes = [];
+      for (let i = 0; i < 3; i++) codes.push((await get('/libraries', { headers: { ...fwd, 'x-admin-token': 'bad' + i } })).s);
+      ok('N13: a page load with a wrong token counts one failure per request (3 page loads are not yet locked out)', codes.every((c) => c === 200), JSON.stringify(codes));
+      x = await post('/api/libraries', { action: 'bogus' }, { ...fwd, 'x-admin-token': tok });
+      ok('N13: the right token still works after those 3 failures (the clean-up for the checks above)', x.s === 400, `(${x.s})`); }
   } else skip('token path', 'set SMOKE_ADMIN_TOKEN (server must run with the same ADMIN_TOKEN)');
 } catch (e) { failN++; console.log('  ✗ unexpected error:', e.stack || e); }
 
@@ -212,6 +244,17 @@ else {
     await box.press('ArrowDown');
     const d = await box.evaluate((el) => { const id = el.getAttribute('aria-activedescendant'); const o = id && document.getElementById(id); return { id, role: o?.getAttribute('role'), sel: o?.getAttribute('aria-selected') }; });
     ok('combobox: ArrowDown sets aria-activedescendant to an option with aria-selected=true', d.role === 'option' && d.sel === 'true', JSON.stringify(d));
+    {
+      const ctx2 = await browser.newContext({ viewport: { width: 1280, height: 900 } }), p2 = await ctx2.newPage();
+      const small = async (path, sel) => { await p2.goto(BASE + path); await p2.waitForLoadState('networkidle'); return p2.$$eval(sel, (els) => els.filter((e) => e.offsetParent).map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height), (e.textContent || '').trim().slice(0, 16)]; }).filter((x) => x[0] < 24 || x[1] < 24)); };
+      let t = await small('/?q=fantasy', 'input[type=checkbox], button:has-text("more")');
+      ok('N15: filter checkboxes and "Show N more" are at least 24x24 px (desktop)', t.length === 0, JSON.stringify(t));
+      t = await small('/libraries', 'input[type=checkbox]');
+      ok('N15: /libraries checkboxes are at least 24x24 px', t.length === 0, JSON.stringify(t));
+      t = await small('/book/1', 'button:has-text("Read more")');
+      ok('N15: "Read more" is at least 24x24 px', t.length === 0, JSON.stringify(t));
+      await ctx2.close();
+    }
     ok('no uncaught page errors', errs.length === 0, errs.join('; '));
   } catch (e) { failN++; console.log('  ✗ browser error:', e.message); }
   await browser?.close();

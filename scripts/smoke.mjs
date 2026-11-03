@@ -6,6 +6,7 @@
 // Needs Node 20+. HTTP checks need nothing else. It never changes the library index: the authorization checks only send
 // requests that are refused or that fail validation.
 import { pathToFileURL } from 'node:url';
+import http from 'node:http';
 
 const BASE = (process.env.BASE || 'http://localhost:4173').replace(/\/$/, '');
 let pass = 0, failN = 0, skipped = 0;
@@ -14,6 +15,13 @@ const skip = (name, why) => { skipped++; console.log(`  - ${name} (skipped: ${wh
 const get = async (p, init) => { const r = await fetch(BASE + p, init); const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch {} return { r, s: r.status, t, j }; };
 const post = (p, body, headers = {}, raw) => get(p, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: raw ?? JSON.stringify(body) });
 const search = async (qs) => (await get('/api/search?' + new URLSearchParams({ libs: 'all', per: '12', ...qs }))).j;
+/** raw request so the Host header can be forged (fetch forbids it): DNS-rebinding check */
+const rawPost = (p, headers, body) => new Promise((res, rej) => {
+  const u = new URL(BASE);
+  const q = http.request({ host: u.hostname, port: u.port || 80, path: p, method: 'POST', headers: { 'content-type': 'application/json', ...headers } }, (r) => { let t = ''; r.on('data', (c) => (t += c)); r.on('end', () => res({ s: r.statusCode, t })); });
+  q.on('error', rej); q.end(body);
+});
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const titles = (r) => (r?.items || []).map((i) => i.title);
 
 console.log(`Shelf smoke test against ${BASE}`);
@@ -93,9 +101,11 @@ try {
   const tol = (await get('/api/suggest?q=tolkien')).j;
   const au = tol?.authors?.[0];
   if (au) { x = await get(`/author/${au.id}`); ok(`/author/${au.id} lists books`, x.s === 200 && /data-testid="count"/.test(x.t)); } else skip('author page', 'no author suggestion');
+  { const t2 = (await get('/api/suggest?q=tolkein')).j; ok('author typo ("tolkein") still suggests J.R.R. Tolkien', (t2?.authors || []).some((a) => /Tolkien/.test(a.name)) && /Tolkien/.test((t2?.books?.[0]?.author) || '')); }
   const ser = hob?.seriesId;
   if (ser) {
     x = await get(`/series/${ser}`); ok('series page renders', x.s === 200);
+    ok('series list: no near-duplicate edition of #0 (Hobbit / Hobbitus Ille)', !/Hobbitus Ille/.test(x.t));
     ok('a series with an English edition defaults to English (not the biggest foreign language)', /aria-current|class="chip on"[^>]*>English|>English</.test(x.t));
   } else skip('series page', 'The Hobbit has no series id');
   ok('/series?q=harry renders', (await get('/series?q=harry')).s === 200);
@@ -130,17 +140,40 @@ try {
   x = await get('/api/admin', { headers: fwd });
   ok('GET /api/admin via a relayed request → canAdmin false', x.j?.canAdmin === false);
   { const pg = await get('/libraries', { headers: fwd }); ok('/libraries is readable when relayed, shows the read-only state', pg.s === 200 && /data-testid="locked"/.test(pg.t)); }
+  { const u = new URL(BASE);
+    if (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname) && u.protocol === 'http:') {
+      const r = await rawPost('/api/libraries', { host: 'evil.example:' + (u.port || 80), origin: 'http://evil.example:' + (u.port || 80) }, '{"action":"bogus"}');
+      ok('loopback socket + forged Host (DNS rebinding) → 403, not trusted as loopback', r.s === 403, `(${r.s})`);
+    } else skip('DNS-rebinding check', 'BASE is not plain-http loopback');
+  }
   const tok = process.env.SMOKE_ADMIN_TOKEN;
   if (tok) {
     x = await post('/api/libraries', { action: 'bogus' }, { ...fwd, 'x-admin-token': 'wrong' });
     ok('wrong token → 403', x.s === 403);
     x = await post('/api/libraries', { action: 'bogus' }, { ...fwd, 'x-admin-token': tok });
     ok('correct token passes the gate (then fails validation: 400)', x.s === 400, `(${x.s})`);
+    x = await post('/api/libraries', { action: 'bogus' }, { ...fwd, authorization: 'Bearer ' + tok });
+    ok('Bearer token passes the gate', x.s === 400, `(${x.s})`);
     x = await post('/api/admin', { token: tok }, fwd);
-    const ck = (x.r.headers.get('set-cookie') || '').split(';')[0];
-    ok('unlock form sets an httpOnly session cookie', x.s === 200 && /shelf_admin=/.test(ck) && /httponly/i.test(x.r.headers.get('set-cookie')));
+    const sc = x.r.headers.get('set-cookie') || '', ck = sc.split(';')[0];
+    ok('unlock form sets an httpOnly session cookie', x.s === 200 && /shelf_admin=/.test(ck) && /httponly/i.test(sc));
+    if (BASE.startsWith('http:')) ok('cookie is not Secure over plain HTTP (a browser would drop it otherwise)', !/;\s*secure/i.test(sc), sc);
+    ok('cookie value is a random session id, not derived from the token', /^shelf_admin=[0-9a-f]{64}$/.test(ck));
     x = await post('/api/libraries', { action: 'bogus' }, { ...fwd, cookie: ck });
     ok('session cookie passes the gate', x.s === 400, `(${x.s})`);
+    x = await get('/api/admin', { headers: { ...fwd, cookie: ck } });
+    ok('GET /api/admin with the cookie → canAdmin true (what the unlock form verifies)', x.j?.canAdmin === true);
+    x = await post('/api/admin', { logout: true }, { ...fwd, cookie: ck });
+    x = await post('/api/libraries', { action: 'bogus' }, { ...fwd, cookie: ck });
+    ok('after logout the old cookie is revoked server-side → 403', x.s === 403, `(${x.s})`);
+    let sawBackoff = false, ra = null;
+    for (let i = 0; i < 8 && !sawBackoff; i++) { x = await post('/api/libraries', { action: 'bogus' }, { ...fwd, 'x-admin-token': 'wrong' + i }); if (x.s === 429) { sawBackoff = true; ra = x.r.headers.get('retry-after'); } }
+    ok('repeated wrong header tokens → 429 with Retry-After (backoff on every gated endpoint)', sawBackoff && Number(ra) >= 1, `(retry-after ${ra})`);
+    x = await get('/api/libraries/find?q=seattle', { headers: { ...fwd, 'x-admin-token': tok } });
+    ok('during the backoff even the right token waits (no free guesses)', x.s === 429, `(${x.s})`);
+    await sleep(Math.max(1, Number(ra) || 1) * 1000 + 2500);
+    x = await post('/api/libraries', { action: 'bogus' }, { ...fwd, 'x-admin-token': tok });
+    ok('after the backoff the right token works again and clears it', x.s === 400, `(${x.s})`);
   } else skip('token path', 'set SMOKE_ADMIN_TOKEN (server must run with the same ADMIN_TOKEN)');
 } catch (e) { failN++; console.log('  ✗ unexpected error:', e.stack || e); }
 

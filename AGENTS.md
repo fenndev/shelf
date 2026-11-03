@@ -39,7 +39,7 @@ Env vars:
 - **Add-library worker:** `pipeline/worker.py` (with a file lock) runs crawl, enrich of new works, incremental merge, `derive` (authors/series), then `similar.update_missing`. The bitmask design allows at most 52 libraries.
 
 ## Data
-- `data/books.db` is about 1.03 GB and is NOT in git. It ships separately as `shelf-data.tar.zst`; extract it into `data/`.
+- `data/books.db` is about 1.03 GB and is NOT in git. It ships separately as `shelf-data.tar.gz`; extract it with `tar -xzf shelf-data.tar.gz` from the repo root.
 - `data/covers/` is not shipped; it rebuilds lazily.
 - To rebuild from scratch: run the crawl (`../crawl.py`, the original crawler, also not in this repo), then `pipeline/enrich.py`, `build_db.py`, `directory.py`, `derive.py` and `similar.py` (README has details).
 

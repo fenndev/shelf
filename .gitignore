@@ -13,3 +13,11 @@ __pycache__/
 data/*.pkl
 data/*.log
 data/covers/
+data/books.db*
+.env
+.env.*
+*.pem
+*.key
+secrets*
+.venv/
+data/*.pid

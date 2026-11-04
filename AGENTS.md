@@ -1,63 +1,62 @@
 # Shelf: handoff guide for AI coding agents
 
-Shelf is a fast ebook search site over Libby/OverDrive library catalogs (Tacoma, Pierce County, King County, Seattle, Puyallup/WA Anytime, Belle Isle; any OverDrive library can be added). It offers fuzzy/ISBN/author search, filters, facets, "similar to", "Find more like it" (`/like`), author pages (`/author/:id`), series (`/series`, `/series/:id`), and covers. Data comes from OverDrive's public "thunder" API.
+Shelf is a fast ebook search site over the Libby / OverDrive catalogues of US libraries. Visitors pick the libraries they
+have cards for and search everything those libraries lend: fuzzy / ISBN / author search, filters and facets, "similar to",
+"Find more like it" (`/like`), author pages, series, covers, live availability.
 
-Detailed reference: `README.md` (features, auth, covers, CLI). Progress log: `data/PROGRESS.md`. QA reports: `docs/qa/` (round 4 = latest sign-off at a40a8fa).
+**Two repositories.** This one is the web app (SvelteKit). [shelf-crawler](https://github.com/fenndev/shelf-crawler) (Go)
+crawls, keeps the permanent archive, matches editions into works, precomputes similar books, serves covers and live
+availability, and publishes the search index. The contract between them is shelf-crawler's `docs/contract.md` (index
+schema 2.x + HTTP API v1): read it before touching anything that reads the index.
+
+Detailed reference: `README.md`. QA history: `docs/qa/`.
 
 ## Stack
 - SvelteKit 3 / Svelte 5, `@sveltejs/adapter-node`, Tailwind v4. Imports use `#lib/...` (the `imports` map in package.json), not `$lib`.
-- SQLite via better-sqlite3: FTS5 + trigram + SymSpell-style spell index; `sharp` for covers.
-- Python ETL + worker in `pipeline/` (numpy, scipy, scikit-learn, rapidfuzz; see `pipeline/requirements.txt`).
-- Keep it simple: minimal dependencies, local-first.
+- SQLite via better-sqlite3, opened **read-only** (FTS5, trigram, SymSpell-style spell index, all built by the crawler).
+- No Python, no image processing, no outbound requests: covers and live availability come from the crawler's API.
 
 ## Install / build / run
 ```bash
 npm install                      # Node 20+
-python3 -m venv .venv && .venv/bin/pip install -r pipeline/requirements.txt
 npm run build
-PORT=4173 HOST=0.0.0.0 npm start # http://localhost:4173  (dev: npm run dev -> :5173)
-setsid nohup ./restart.sh build &   # detached rebuild + restart (omit "build" to only restart)
+EBOOKS_DB=/path/to/data/index/books.db SHELF_CRAWLER_URL=http://localhost:8080 PORT=4173 HOST=0.0.0.0 npm start
 ```
-Env vars:
-- `ADMIN_TOKEN`: enables remote admin. Without it, only loopback can change libraries.
-- `ALLOWED_HOSTS`: extra Host names trusted as loopback.
-- `ORIGIN`, `PROTOCOL_HEADER` (e.g. x-forwarded-proto): decide whether the cookie is `Secure`.
-- `ADDRESS_HEADER`, `XFF_DEPTH`: client key behind a trusted proxy.
-- `COVER_CACHE_MB`: disk cover cache cap (default 1536).
-- `EBOOKS_DB`: DB path (default data/books.db). `EBOOKS_PY`: Python interpreter for the worker.
+Env: `EBOOKS_DB` (default `data/index/books.db`), `SHELF_CRAWLER_URL`, `CRAWLER_TOKEN` (the crawler's admin token),
+`ADMIN_TOKEN` (remote admin), `ORIGIN`, `PROTOCOL_HEADER`, `ADDRESS_HEADER`, `XFF_DEPTH`, `ALLOWED_HOSTS` (see README).
+Deployment: `Dockerfile` + `deploy/docker-compose.yml` (both services, shared `./data`).
 
 ## Test
-`npm test` runs `npm run check` (scripts/check.mjs) and `npm run smoke` (scripts/smoke.mjs) against a running server on :4173. For the browser checks (375 px overflow, cover fallback, combobox ARIA), set `PLAYWRIGHT_MODULE=/path/to/playwright-core` and `CHROMIUM=/path/to/chrome`. For the token/cookie/backoff tests, set `SMOKE_ADMIN_TOKEN` to match a server started with that `ADMIN_TOKEN` (use a scratch instance on another port with a DB copy). The smoke tests never change the index.
+`npm test` = `npm run check` (every .js parses, every .svelte compiles with no warnings) + `npm run smoke` (against a running
+server on :4173 with a running crawler). Browser checks: `PLAYWRIGHT_MODULE=/path/to/playwright-core CHROMIUM=/path/to/chrome`.
+Token checks: `SMOKE_ADMIN_TOKEN` matching the server's `ADMIN_TOKEN`. The smoke tests never change anything.
+For a local index: build shelf-crawler, crawl a library or two (`shelf-crawler add --key tacoma`), `shelf-crawler serve`.
 
 ## Architecture
-- **Search:** `src/lib/server/search.js` handles queries, ranking and facets. Facets are exact via an in-memory CSR. Free-text match sets are capped at 2,500, and above that the UI flags counts as "approximate".
-- **Library detail, live availability, add-library API:** `src/lib/server/libs.js`. DB access: `db.js`.
-- **Similarity:** `pipeline/similar.py` builds TF-IDF over descriptions plus weighted subject/BISAC/tag/author/series tokens, reduces it with SVD to 256 dims, and stores int8 vectors in table `embed` (about 105 MB). At query time, `src/lib/server/similar.js` runs a brute-force cosine scan with filters applied inside the scan. It then adds series and author sibling candidates, reranks (RRF fusion plus a popularity prior), and dedupes: no other editions or languages of the same work, at most 3 per author or series. Results are memoised. The worker embeds new works via `similar.update_missing`.
-- **Same-work dedupe:** `sameWork` in `src/lib/util.js` checks normalised title, series position, volume/issue numbers and subtitle. Author variants merge only when first names agree. On series pages, `sameTitleLoose` drops near-identical twins and omnibus editions. No DB-level merge was run.
-- **Covers:** OverDrive, then Open Library by ISBN (`?default=false`), then a generated SVG. Google Books is excluded because it returns 429s. Lookups run once per book and are stored in table `cover` (src od/ol/none, with a retry-after for negative results). Images are cached lazily as WebP in `data/covers` with LRU eviction capped by COVER_CACHE_MB. The cache is disposable.
-- **Admin auth:** reads are public. Library mutations require either (a) a loopback request with an allowlisted Host and no proxy headers, or (b) `ADMIN_TOKEN`, sent as the X-Admin-Token header, as a Bearer token, or via the httpOnly SameSite=Strict `shelf_admin` session cookie. Sessions are random, stored hashed and in memory, and last 30 days. Mutations must be same-origin JSON. Wrong tokens trigger exponential backoff with 429. See README.
-- **Add-library worker:** `pipeline/worker.py` (with a file lock) runs crawl, enrich of new works, incremental merge, `derive` (authors/series), then `similar.update_missing`. The bitmask design allows at most 52 libraries.
+- **Index access** (`db.js`): read-only, refuses an unknown schema major (503), re-opens when the `EBOOKS_DB` symlink points
+  at a new generation, drops every cache when `meta.version` changes. Never add writes, tables or migrations here: schema
+  changes go into shelf-crawler's `schema.sql` and contract first.
+- **Libraries** (`libraries.js`): every US library is a `library` row. The visitor's own libraries are the `shelf_libs`
+  cookie (slugs), read per request through AsyncLocalStorage (`hooks.server.js`). A library borrows what it and its
+  consortium ancestors hold (`ancestry`, `collections`): always expand before querying `holding`.
+- **Search** (`search.js`): queries, ranking, facets. Library scope and "available now" are `holding` subqueries; facets
+  are exact via in-memory per-work columns (`csr.js`); card chips come from `chipsFor` (one query per page).
+- **One work = one card.** Edition grouping, cross-language families (`family_id`) and series twins (`twin_of`) are decided
+  by the crawler. Do not reintroduce query-time dedupe; fix grouping mistakes in shelf-crawler's `internal/match`.
+- **Similar** (`similar.js`): the precomputed `similar` list, filtered to the visitor's scope, topped up from series /
+  author / genre.
+- **Crawler API** (`crawler.js`): availability, covers, status, admin jobs. Everything degrades gracefully when it's down.
+- **Admin auth** (`auth.js`): reads are public; admin actions need loopback or `ADMIN_TOKEN` (header, Bearer, or the
+  `shelf_admin` session cookie), same-origin JSON, with backoff on wrong tokens. See README.
 
-## Data
-- `data/books.db` is about 1.03 GB and is NOT in git. It ships separately as `shelf-data.tar.gz`; extract it with `tar -xzf shelf-data.tar.gz` from the repo root.
-- `data/covers/` is not shipped; it rebuilds lazily.
-- To rebuild from scratch: run the crawl (`../crawl.py`, the original crawler, also not in this repo), then `pipeline/enrich.py`, `build_db.py`, `directory.py`, `derive.py` and `similar.py` (README has details).
+## Known issues / next steps
+1. Work grouping inherits the old rules' mistakes (identical titles with different subtitles merge; volume numbers only in
+   the subtitle are missed; CJK volume markers; author first-name rule too strict for nicknames). See shelf-crawler
+   `docs/contract.md` §12; fix them there with golden-test updates.
+2. Borrowing and holds inside Shelf (OverDrive Circulation API) need OverDrive's approval; `/v1/patron` is reserved.
+3. Ratings from open sources (Open Library, BookWyrm) are a planned crawler source; `/v1/ratings` is reserved.
 
-## Known issues / next steps (priority order)
-1. **F1:** CJK volume markers (上/中/下, 一…十) and bracketed Roman numerals aren't recognised as volumes. About 52 clusters and 95 hidden volumes, e.g. 天龙八部. Fix in `sameWork`/volume parsing in util.js.
-2. **F3:** series dedupe has no author check, giving 68 cross-author clusters.
-3. **F4:** the first-name rule splits the same person in 8 cases (V. E. / Victoria Schwab, Frances / Fanny Burney…). Loosen the initials and nickname rules.
-4. **F2:** "Title" merges with "Title: other-work subtitle" (one-sided subtitle), about 60 wrong merges.
-5. Trivia: [Jack]/[Days] bracket artifacts in titles; `PROTOCOL_HEADER` with value "https, http" returns 400 (it should take the first value).
-6. Overall, about 4–5% of merged clusters are wrong. Add/refresh wasn't re-run in the final QA round, and there's been no real TLS or proxy test.
-7. The DB didn't shrink (1.03 GB vs 0.97 GB originally; see README "Limitations").
-8. Narnia doesn't surface as similar to The Hobbit.
-
-Ruled out: Hoopla (SPL and KCLS license only comics, video and music there, not ebooks; the partner API is for library use only).
-Out of scope: the "Tinder for Books" swipe mode. Do not build it.
-
-## Deployment recommendation
-Docker on a small VPS (or a home box) behind Cloudflare Tunnel or Tailscale. Mount `data/` as a volume (`data/covers` writable and disposable). Allow outbound HTTPS to the OverDrive CDN and openlibrary.org. Set `ADMIN_TOKEN` and `ORIGIN=https://...`, and set `PROTOCOL_HEADER`/`ADDRESS_HEADER` if behind a proxy. The `sharp` native module must match the host architecture. Facets need about 30 MB RAM and about 1.5 s for the first build.
+Out of scope: the "Tinder for Books" swipe mode. Hoopla (no ebook catalogue access for the libraries tried).
 
 ## Conventions
-After changes, run `npm run build`, restart, and run `npm test`. Keep README.md and this file in sync.
+After changes: `npm run build`, restart, `npm test`. Keep README.md and this file in sync.

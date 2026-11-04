@@ -1,0 +1,8 @@
+node_modules
+build
+.svelte-kit
+data
+screenshots
+docs
+.git
+.env

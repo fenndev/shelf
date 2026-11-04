@@ -7,6 +7,7 @@
   cli.py availability <slug> | --all      update copies / holds for known titles (fast bulk API); cron it nightly
   cli.py refresh <slug> | --all           full re-crawl: new and withdrawn titles + availability; cron it weekly
   cli.py remove <slug>
+  cli.py details                          backfill reading levels (OverDrive) and page counts (Open Library) for the filters
   cli.py list
   cli.py directory                        re-download the Libby library directory (~550 requests)
 
@@ -108,10 +109,11 @@ def update_availability(conn, lid):
     except Exception as e:
         log(f"{name}: {e}"); return False
     rows = [(1 if it.get("availabilityType") == "always" else 0, it.get("ownedCopies") if it.get("isOwned", True) else 0,
-             it.get("availableCopies") or 0, it.get("holdsCount") or 0, *k) for tid, it in got.items() for k in keys.get(tid, ())]
+             it.get("availableCopies") or 0, it.get("holdsCount") or 0, it.get("estimatedWaitDays"), *k)
+            for tid, it in got.items() for k in keys.get(tid, ())]
     bit = 1 << lid
     conn.execute("BEGIN")
-    conn.executemany("UPDATE avail SET atype=?, owned=?, avail=?, holds=? WHERE book_id=? AND lib_id=? AND rid=?", rows)
+    conn.executemany("UPDATE avail SET atype=?, owned=?, avail=?, holds=?, wait=? WHERE book_id=? AND lib_id=? AND rid=?", rows)
     conn.execute("""UPDATE book SET avail_mask = (avail_mask & ~?1) | CASE WHEN EXISTS (SELECT 1 FROM avail a WHERE a.book_id=book.id
                     AND a.lib_id=?2 AND (a.atype=1 OR a.avail>0)) THEN ?1 ELSE 0 END WHERE id IN (SELECT book_id FROM avail WHERE lib_id=?2)""", (bit, lid))
     conn.execute("INSERT OR REPLACE INTO meta(k,v) VALUES('version', ?)", (str(datetime.datetime.now().timestamp()),))
@@ -137,7 +139,7 @@ def main():
     r = sp.add_parser("refresh"); r.add_argument("slug", nargs="?"); r.add_argument("--all", action="store_true")
     v = sp.add_parser("availability"); v.add_argument("slug", nargs="?"); v.add_argument("--all", action="store_true")
     sp.add_parser("remove").add_argument("slug")
-    sp.add_parser("list"); sp.add_parser("directory")
+    sp.add_parser("list"); sp.add_parser("directory"); sp.add_parser("details")
     args = ap.parse_args()
     conn = connect(); conn.execute("PRAGMA busy_timeout=60000")
 
@@ -146,6 +148,8 @@ def main():
     elif args.cmd == "list":
         for r in conn.execute("SELECT slug, key, n_titles, status, crawled_at, name FROM library ORDER BY id"):
             log(f"{r[0]:<20}{r[1]:<20}{r[2] or 0:>8,} {r[3]:<9} {r[4] or '':<21}{r[5]}")
+    elif args.cmd == "details":
+        _l = lock(); import details; details.run(conn, log=log)
     elif args.cmd == "directory":
         from directory import refresh_directory; log(refresh_directory(conn), "libraries")
     else:

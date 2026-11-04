@@ -5,7 +5,7 @@
   import SearchBox from '#lib/SearchBox.svelte';
   import Filters from '#lib/Filters.svelte';
   import BookCard from '#lib/BookCard.svelte';
-  import { debounce, params, nf, scopeText } from '#lib/client.js';
+  import { debounce, params, nf, scopeText, LENGTH_LABELS, LEVEL_LABELS } from '#lib/client.js';
 
   let { data } = $props();
   const f0 = untrack(() => data.result.filters);
@@ -13,7 +13,8 @@
     q: untrack(() => data.result.q), in: untrack(() => data.result.mode) || 'all',
     sort: untrack(() => page.url.searchParams.get('sort')) || '',
     libs: untrack(() => page.url.searchParams.get('libs')) || '',
-    avail: f0.avail, lang: [...f0.lang], fmt: [...f0.fmt], genre: [...f0.genre], tag: [...f0.tag],
+    avail: f0.avail, lang: [...f0.lang], fmt: [...f0.fmt], genre: [...f0.genre], tag: [...f0.tag], myFmts: f0.myFmts || [],
+    xgenre: [...(f0.xgenre || [])], xtag: [...(f0.xtag || [])], xlang: [...(f0.xlang || [])], len: [...(f0.len || [])], rl: [...(f0.rl || [])],
     author: f0.author, y1: f0.y1, y2: f0.y2
   });
   let res = $state(untrack(() => data.result));
@@ -23,7 +24,10 @@
   let drawer = $state(false), box, sentinel = $state();
   const libs = $derived(data.libs);
   const hasQuery = $derived(p.q.trim().length > 0);
-  const dirty = $derived(hasQuery || p.genre.length || p.tag.length || p.lang.length || p.fmt.length || p.author || p.avail || p.y1 || p.y2 || p.libs === 'all');
+  /** formats count as a filter only when they differ from your saved ones */
+  const fmtChanged = $derived(p.fmt.length !== p.myFmts.length || p.fmt.some((c) => !p.myFmts.includes(c)));
+  const nExtra = $derived(p.xgenre.length + p.xtag.length + p.xlang.length + p.len.length + p.rl.length);
+  const dirty = $derived(hasQuery || p.genre.length || p.tag.length || p.lang.length || fmtChanged || nExtra || p.author || p.avail || p.y1 || p.y2 || p.libs === 'all');
   let ctl, seq = 0;
 
   async function run(reset = true) {
@@ -45,7 +49,7 @@
   }
   const typed = debounce(() => run(true), 140);
   const change = () => run(true);
-  function reset() { p.q = ''; p.in = 'all'; p.genre = []; p.tag = []; p.lang = []; p.fmt = []; p.author = null; p.avail = false; p.y1 = p.y2 = null; p.libs = ''; p.sort = ''; run(true); }
+  function reset() { p.q = ''; p.in = 'all'; p.genre = []; p.tag = []; p.lang = []; p.fmt = [...p.myFmts]; p.xgenre = []; p.xtag = []; p.xlang = []; p.len = []; p.rl = []; p.author = null; p.avail = false; p.y1 = p.y2 = null; p.libs = ''; p.sort = ''; run(true); }
   function pickSug(it) {
     if (it.t === 'author') { goto('/author/' + it.a.id); return; }
     else if (it.t === 'genre') { p.genre = [it.g.id]; p.q = ''; }
@@ -63,9 +67,9 @@
   });
   $effect(() => { if (drawer) document.body.style.overflow = 'hidden'; return () => (document.body.style.overflow = ''); });
 
-  const SORTS = [['', 'Best match / popular'], ['popular', 'Most popular'], ['newest', 'Newest'], ['oldest', 'Oldest'], ['title', 'Title A–Z'], ['author', 'Author A–Z'], ['libraries', 'In most libraries']];
+  const SORTS = [['', 'Best match / popular'], ['available', 'Available now first'], ['popular', 'Most popular'], ['newest', 'Newest'], ['oldest', 'Oldest'], ['title', 'Title A–Z'], ['author', 'Author A–Z'], ['libraries', 'In most libraries']];
   const viaNote = $derived({ fuzzy: 'Fuzzy match', 'fts+fuzzy': 'Fuzzy match', isbn: 'ISBN lookup', description: 'Matched in descriptions' }[res.via]);
-  const nFilters = $derived(p.genre.length + p.tag.length + p.lang.length + p.fmt.length + (p.avail ? 1 : 0) + (p.author ? 1 : 0) + (p.y1 ? 1 : 0) + (p.y2 ? 1 : 0));
+  const nFilters = $derived(p.genre.length + p.tag.length + p.lang.length + (fmtChanged ? 1 : 0) + nExtra + (p.avail ? 1 : 0) + (p.author ? 1 : 0) + (p.y1 ? 1 : 0) + (p.y2 ? 1 : 0));
   const scopeLabel = $derived(scopeText(res.filters));
   const tryThese = ['harry poter sorcerer', 'brandon sanderson', '9780316769488', 'author: le guin', 'cozy mystery', 'dune'];
 </script>
@@ -138,13 +142,21 @@
       <p class="mb-3 text-sm">Showing results for <button class="font-semibold text-stamp underline underline-offset-2" onclick={() => { p.q = res.didYouMean; run(true); }}>{res.didYouMean}</button> <span class="text-ink2">(search was “{res.q}”)</span></p>
     {/if}
 
-    {#if res.sel.author || res.sel.genres.length || res.sel.tags.length || p.lang.length || p.fmt.length || p.avail}
+    {#if res.sel.author || res.sel.genres.length || res.sel.tags.length || p.lang.length || fmtChanged || nExtra || p.avail}
       <div class="mb-3 flex flex-wrap gap-1.5">
         {#if res.sel.author}<button class="chip on" onclick={() => { p.author = null; change(); }}>Author: {res.sel.author.name} ✕</button>{/if}
         {#each res.sel.genres as g (g.id)}<button class="chip on" onclick={() => { p.genre = p.genre.filter((x) => x !== g.id); change(); }}>{g.name} ✕</button>{/each}
         {#each res.sel.tags as t (t.id)}<button class="chip on" onclick={() => { p.tag = p.tag.filter((x) => x !== t.id); change(); }}>{t.name} ✕</button>{/each}
         {#each p.lang as l (l)}<button class="chip on" onclick={() => { p.lang = p.lang.filter((x) => x !== l); change(); }}>{facets?.languages?.find((x) => x.code === l)?.name || l} ✕</button>{/each}
-        {#each p.fmt as l (l)}<button class="chip on" onclick={() => { p.fmt = p.fmt.filter((x) => x !== l); change(); }}>{facets?.formats?.find((x) => x.code === l)?.name || l} ✕</button>{/each}
+        {#if fmtChanged}
+          {#each p.fmt as l (l)}<button class="chip on" onclick={() => { p.fmt = p.fmt.filter((x) => x !== l); change(); }}>{facets?.formats?.find((x) => x.code === l)?.name || l} ✕</button>{/each}
+          {#if !p.fmt.length}<button class="chip on" onclick={() => { p.fmt = [...p.myFmts]; change(); }}>Any format (not just yours) ✕</button>{/if}
+        {/if}
+        {#each res.sel.xgenres || [] as g (g.id)}<button class="chip on" onclick={() => { p.xgenre = p.xgenre.filter((x) => x !== g.id); change(); }}>Not {g.name} ✕</button>{/each}
+        {#each res.sel.xtags || [] as t (t.id)}<button class="chip on" onclick={() => { p.xtag = p.xtag.filter((x) => x !== t.id); change(); }}>Not {t.name} ✕</button>{/each}
+        {#each p.xlang as l (l)}<button class="chip on" onclick={() => { p.xlang = p.xlang.filter((x) => x !== l); change(); }}>Not {facets?.languages?.find((x) => x.code === l)?.name || l} ✕</button>{/each}
+        {#each p.len as k (k)}<button class="chip on" onclick={() => { p.len = p.len.filter((x) => x !== k); change(); }}>{LENGTH_LABELS[k]} ✕</button>{/each}
+        {#each p.rl as k (k)}<button class="chip on" onclick={() => { p.rl = p.rl.filter((x) => x !== k); change(); }}>{LEVEL_LABELS[k]} ✕</button>{/each}
         {#if p.avail}<button class="chip on" onclick={() => { p.avail = false; change(); }}>Available now ✕</button>{/if}
         <button class="chip" onclick={reset}>Clear all</button>
       </div>

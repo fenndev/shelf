@@ -147,6 +147,37 @@ try {
   ok('default scope without a cookie is all libraries', x.j.filters.scope === 'all');
   x = await post('/api/libraries', { action: 'refresh', slug: one });
   ok('the site cannot change the index (no POST handler)', x.s >= 400 && x.s < 500, `(${x.s})`);
+
+  /* ---- availability badges, sort, formats, exclusions, length / level */
+  console.log('availability and search filters');
+  const mineHdr = { headers: { cookie: `shelf_libs=${one}` } };
+  const page1 = (await get('/api/search?per=12', mineHdr)).j;
+  x = await get('/api/status?ids=' + page1.items.map((i) => i.id).join(','), mineHdr);
+  { const st = Object.values(x.j || {}).flat();
+    ok('/api/status answers for your library only, with copies / holds', x.s === 200 && st.length > 0 && st.every((s) => s.lib === one && Number.isFinite(s.owned) && Number.isFinite(s.holds)), JSON.stringify(st[0])); }
+  x = await get('/api/status?ids=abc,-1');
+  ok('/api/status ignores bad ids', x.s === 200 && JSON.stringify(x.j) === '{}');
+  { const r = (await get(`/api/search?libs=${one}&sort=available&per=48`)).j, bit = libsList.find((l) => l.slug === one);
+    const avIdx = r.items.map((i) => i.av.length > 0);
+    ok('sort=available puts books with a free copy first', avIdx.indexOf(false) === -1 || avIdx.slice(avIdx.indexOf(false)).every((v) => !v), JSON.stringify(avIdx.slice(0, 20)));
+    ok('sort=available keeps the full result count', r.total === (await get(`/api/search?libs=${one}&per=1`)).j.total); }
+  { const fac = (await search({})).facets, g = fac?.genres?.[0], lang = fac?.languages?.find((l) => l.code !== 'en');
+    if (g) { const r = await search({ xgenre: String(g.id), per: '24' }), all = await search({});
+      const det = await Promise.all(r.items.slice(0, 8).map(async (i) => (await get(`/api/book/${i.id}`)).j));
+      ok(`xgenre hides "${g.name}"`, r.total === all.total - g.n || r.total < all.total, `${r.total} vs ${all.total}`);
+      ok(`no "${g.name}" book among the first results`, det.every((d) => !d.genres.some((x) => x.id === g.id))); }
+    if (lang) { const r = await search({ xlang: 'en', per: '24' }); ok('xlang=en leaves no English books', r.items.every((i) => i.lang !== 'en') && r.total > 0); } }
+  { const kindle = { headers: { cookie: 'shelf_fmts=ebook-kindle' } };
+    const a = (await get('/api/search?libs=all&per=24', kindle)).j, b = (await get('/api/search?libs=all&per=1&fmt=any', kindle)).j;
+    ok('saved formats (cookie) narrow results to those formats', a.filters.fmtMine && a.items.every((i) => i.fmts.includes('ebook-kindle')) && a.total < b.total, `${a.total} vs ${b.total}`);
+    ok('fmt=any overrides saved formats', !b.filters.fmt.length); }
+  { const r = await search({ len: 'short', per: '24' });
+    if (r?.facets?.known?.pages > 0) ok('len=short only returns books under 200 pages', r.total > 0 && r.items.every((i) => i.pages > 0 && i.pages < 200), JSON.stringify(r.items.map((i) => i.pages)));
+    else skip('length filter', 'no page counts yet (run cli.py details)');
+    const l = await search({ rl: 'g35', per: '24' });
+    if (r?.facets?.known?.grade > 0) { const det = await Promise.all(l.items.slice(0, 6).map(async (i) => (await get(`/api/book/${i.id}`)).j.grade));
+      ok('rl=g35 returns grade 3-5 books', l.total > 0 && det.every((g) => g >= 3 && g < 6), JSON.stringify(det)); }
+    else skip('reading-level filter', 'no levels yet (run cli.py details)'); }
 } catch (e) { failN++; console.log('  ✗ unexpected error:', e.stack || e); }
 
 /* ---- browser checks (optional) */

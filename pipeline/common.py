@@ -115,3 +115,30 @@ def load_groups(recs):
     for lib, r in recs:
         groups.setdefault(uf.find("r:" + r["reserve_id"]), []).append((lib, r))
     return groups
+
+
+def _grade(g):
+    g = (g or "").strip().upper()
+    return 0.0 if g in ("K", "PK", "PREK") else float(g) if re.fullmatch(r"\d+(\.\d+)?", g) else None
+
+
+def parse_levels(levels):
+    """OverDrive `levels` -> (grade, lexile, interest). grade: ATOS level, else the middle of the reading-level grade range;
+    -1 when the title has no level at all (so it is not looked up again). interest: LG / MG / MG+ / UG (interest level code)."""
+    grade = lexile = interest = None
+    rl = None
+    for lv in levels or []:
+        kind, val = lv.get("id"), str(lv.get("value") or "")
+        if kind == "atos":
+            try: grade = float(val)
+            except ValueError: pass
+        elif kind == "lexile":
+            m = re.search(r"\d+", val); lexile = 0 if val.upper().startswith("BR") else int(m.group()) if m else None   # BR = beginning reader
+        elif kind == "interest-level":
+            m = re.search(r"\(([A-Z+]+)\)", val); interest = m.group(1) if m else None
+        elif kind == "reading-level":
+            lo, _, hi = val.partition("-")
+            a, b = _grade(lo), _grade(hi or lo)
+            if a is not None and b is not None: rl = (a + b) / 2
+    if grade is None: grade = rl
+    return (grade if grade is not None else -1.0), lexile, interest

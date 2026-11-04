@@ -22,10 +22,24 @@
     if (i >= 0) s.splice(i, 1); else s.push(slug);
     save(s);
   }
+  // formats people choose between; codes grouped where the reading experience is the same
+  const FMT_CHOICES = [
+    ['Libby app / OverDrive Read (in the browser)', ['ebook-overdrive']], ['Kindle', ['ebook-kindle']],
+    ['EPUB with Adobe DRM (e-readers, Adobe Digital Editions)', ['ebook-epub-adobe']], ['DRM-free EPUB', ['ebook-epub-open']],
+    ['PDF', ['ebook-pdf-adobe', 'ebook-pdf-open']], ['Kobo', ['ebook-kobo']]
+  ];
+  const fmtChoices = $derived(FMT_CHOICES.map(([label, codes]) => [label, codes.filter((c) => data.formats.includes(c))]).filter(([, c]) => c.length));
+  const fmtOn = (codes) => codes.some((c) => data.myFmts.includes(c));
+  async function toggleFmt(codes) {
+    const cur = new Set(data.myFmts);
+    if (fmtOn(codes)) codes.forEach((c) => cur.delete(c)); else codes.forEach((c) => cur.add(c));
+    document.cookie = cur.size ? `shelf_fmts=${[...cur].join(',')}; path=/; max-age=${400 * 86400}; samesite=lax` : 'shelf_fmts=; path=/; max-age=0; samesite=lax';
+    await invalidateAll();
+  }
   const date = (s) => (s ? new Date(s).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'not yet');
 </script>
 
-<svelte:head><title>Your libraries — Shelf</title></svelte:head>
+<svelte:head><title>Your libraries and formats — Shelf</title></svelte:head>
 
 <div class="mx-auto max-w-3xl">
   <h1 class="text-2xl font-semibold tracking-tight">Your libraries</h1>
@@ -55,4 +69,20 @@
     {/each}
   </ul>
   {#if !shown.length}<p class="mt-6 text-center text-ink2">No library matches “{filter}”.</p>{/if}
+
+  <h2 class="mt-10 text-xl font-semibold tracking-tight">Formats you can read</h2>
+  <p class="mt-1 text-sm text-ink2">
+    Search hides books that aren't offered in any format you tick (you can still pick “any format” in the filters).
+    Almost every library ebook can be read in the Libby app, so leave this empty unless you only read on a Kindle or another device.
+  </p>
+  <ul class="mt-3 grid gap-2 sm:grid-cols-2">
+    {#each fmtChoices as [label, codes] (label)}
+      <li>
+        <label class="flex cursor-pointer items-center gap-3 rounded-xl border bg-card p-3 {fmtOn(codes) ? 'border-ok/50' : 'border-rule'}" data-testid="fmt-{codes[0]}">
+          <input type="checkbox" class="h-5 w-5 accent-[var(--stamp)]" checked={fmtOn(codes)} onchange={() => toggleFmt(codes)} />
+          <span class="text-sm">{label}</span>
+        </label>
+      </li>
+    {/each}
+  </ul>
 </div>

@@ -29,6 +29,7 @@ python3 pipeline/cli.py seed             # add + crawl every listed library not 
 python3 pipeline/cli.py availability --all   # copies / holds for known titles via the bulk API. Cron nightly (Tacoma 27k titles: ~1 min)
 python3 pipeline/cli.py refresh --all    # full re-crawl: new + withdrawn titles and availability. Cron weekly (see costs below)
 python3 pipeline/cli.py add "Multnomah County Library"   # or: add --key multcolib
+python3 pipeline/cli.py details          # reading levels (OverDrive) + page counts (Open Library, 1 req/s) for books not looked up yet
 python3 pipeline/cli.py refresh kcls | remove kcls | list | find "sno isle" | directory
 python3 pipeline/similar.py              # optional full refit of the similar-books vectors (new works get vectors automatically)
 ```
@@ -60,8 +61,9 @@ The bitmask design holds at most 52 libraries.
 | Covers | every book shows a cover: OverDrive -> Open Library (by ISBN) -> generated SVG title card. See "Covers" below |
 | Genre | broad OverDrive subjects (Fantasy, Thriller...) |
 | Tags | source data only: BISAC (readable labels), audience, series, language, publisher (`book_tags(book_id, tag_id, source)` with the type on `tag.type`); only tags on >=5 books are shown in the filter UI |
-| Filters | language, format, year range, library (multi-select, "my library", "all"), "available now" |
-| Sort | best match / popular, newest, oldest, title, author |
+| Filters | language, format (defaults to your saved formats; "Any format" overrides), year range, library (multi-select, "my libraries", "all"), "available now", length (under 200 / 200–400 / over 400 pages), reading level (grades K–2, 3–5, 6–8, 9–12) |
+| Exclude | the "−" beside any genre, tag or language chip hides it (`xgenre`, `xtag`, `xlang`), e.g. no graphic novels or no other languages |
+| Sort | best match / popular, available now first (free at the libraries in scope, then popular), newest, oldest, title, author |
 | UI | search-as-you-type (debounced), URL state, infinite scroll, faceted counts, dark mode, saved list (localStorage), live availability on the book page |
 
 ## Your libraries, availability and borrowing
@@ -72,6 +74,18 @@ The bitmask design holds at most 52 libraries.
 * Lists show the crawl-time snapshot (green chip = a copy was free at the last refresh). The book page asks Libby live
   (`/api/book/:id/live`, cached 5 min) and its main button is **Borrow in Libby** at one of your libraries with a free copy, else
   **Place a hold** at your library, else any library with a free copy. Each library row links to Libby and the library's OverDrive site.
+* **Badges:** every book card (search, author, series, similar, saved) shows one status for your libraries: **Available now · TPL**,
+  **∞ Always available** (unlimited simultaneous loans), **Waitlist ~3 weeks · EPL** (OverDrive's estimate, else the hold count) or
+  **Not at your libraries · at 2 others**. Cards render from the snapshot, then `/api/status?ids=` (batched per screen) refreshes them
+  live from Libby's bulk availability endpoint (5-minute cache, snapshot if Libby takes over 4 s). With no libraries picked, all count.
+  The named library is the best place to borrow: a free copy (always-available first, then most copies), else the shortest wait;
+  the book page's main button uses the same rule.
+* **Formats:** "Formats you can read" on `/libraries` stores format codes in the `shelf_fmts` cookie; with no `fmt` param, search
+  (and author / series / similar pages) only shows books offered in one of them. Cards show Kindle / EPUB / PDF / Kobo badges.
+* **Length and reading level:** `book.pages` comes from Open Library (work-level median page count by ISBN; roughly 25–45% of
+  books get one), `book.grade` / `lexile` / `interest` from OverDrive's levels (ATOS, else the reading-level grade range; about a
+  quarter of books, mostly children's and teen titles). Books without the value are left out while that filter is on, and the
+  filter says how many books have it. `cli.py details` backfills both incrementally; the container runs it after each crawl.
 * The site is read-only: there are no admin endpoints, logins or tokens. Changing the index is the CLI's job.
 * The web server itself calls out for covers (OverDrive CDN, Open Library) and live availability. Node's built-in `fetch` ignores
   `HTTPS_PROXY`; if the server must go through a proxy, start it with `NODE_USE_ENV_PROXY=1` (Node 22.21+).
@@ -106,6 +120,7 @@ SQLite >= 3.43 (Debian 12's Python ships 3.40). Outbound HTTPS is needed to thun
 
 ```bash
 npm run check    # no extra deps: every .js parses, every .svelte compiles with zero compiler/a11y warnings
+npm run unit     # same-work / same-author rules (util.js), no server needed
 npm run smoke    # end-to-end against a RUNNING server (default http://localhost:4173; BASE=… to change)
 npm test         # both
 ```

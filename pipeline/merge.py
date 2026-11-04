@@ -97,11 +97,22 @@ class EnrichStore:
         return c.most_common(1)[0][0] if c else code
 
 
+MIGRATIONS = [("library", "avail_at", "TEXT"), ("avail", "wait", "INTEGER"), ("book", "pages", "INTEGER"),
+              ("book", "grade", "REAL"), ("book", "lexile", "INTEGER"), ("book", "interest", "TEXT")]
+
+
+def migrate(conn):
+    """Columns added after the first release (CREATE TABLE IF NOT EXISTS doesn't add them to an existing DB)."""
+    for table, col, typ in MIGRATIONS:
+        if col not in {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
+    conn.commit()
+
+
 def connect(path=DB_PATH):
     conn = sqlite3.connect(path, timeout=60)
     conn.executescript(SCHEMA)
-    if "avail_at" not in {r[1] for r in conn.execute("PRAGMA table_info(library)")}:      # DBs from before the availability refresh
-        conn.execute("ALTER TABLE library ADD COLUMN avail_at TEXT")
+    migrate(conn)
     conn.execute("PRAGMA synchronous=NORMAL")
     return conn
 
@@ -119,6 +130,9 @@ def cover_code(url):
     src/lib/server/util.js coverUrl() rebuilds the URL from (cov, rid)."""
     m = COVER_RE.search(url or "")
     return (m.group(1) + ("!" if m.group(2) else ""), m.group(3).lower()) if m else None
+
+
+AVAIL_INSERT = "INSERT OR REPLACE INTO avail(book_id,lib_id,rid,tid,fmts,atype,owned,avail,holds,wait) VALUES(?,?,?,?,?,?,?,?,?,?)"
 
 
 class Merger:
@@ -222,7 +236,7 @@ class Merger:
             if k in seen: continue
             seen.add(k)
             rows.append((bid, lib, r["reserve_id"], r.get("title_id"), fm, at, r.get("owned_copies"),
-                         r.get("available_copies"), r.get("holds_count")))
+                         r.get("available_copies"), r.get("holds_count"), r.get("wait_days")))
             lib_mask |= 1 << lib; fmt_mask |= fm
             if at or r.get("is_available") or (r.get("available_copies") or 0) > 0: avail_mask |= 1 << lib
         return rows, lib_mask, avail_mask, fmt_mask
@@ -243,7 +257,7 @@ class Merger:
     def attach(self, bid, members):
         self.add_editions(bid, members)
         rows, *_ = self.avail_rows(bid, members)
-        self.c.executemany("INSERT OR REPLACE INTO avail VALUES(?,?,?,?,?,?,?,?,?)", rows)
+        self.c.executemany(AVAIL_INSERT, rows)
 
     def recompute(self, bid):
         rows = self.c.execute("SELECT lib_id, fmts, atype, avail FROM avail WHERE book_id=?", (bid,)).fetchall()
@@ -306,9 +320,11 @@ class Merger:
                   (bid, title, sub, author, rep.get("series"), rep.get("publisher"), pub, lang, isbns[0] if isbns else None,
                    (e or {}).get("m"), cov, erid, rep.get("title_id"), color, pop, bin(lm).count("1"), lm, am, fm, wk,
                    sort_title(title), sort_author(author or ""), 1 if desc else 0))
+        grade, lexile, interest = parse_levels((e or {}).get("lv") or rep.get("levels"))
+        c.execute("UPDATE book SET grade=?, lexile=?, interest=? WHERE id=?", (grade, lexile, interest, bid))
         if wk: self.wk_map[wk] = bid; self.book_wk[bid] = wk
         self.add_editions(bid, members)
-        c.executemany("INSERT OR REPLACE INTO avail VALUES(?,?,?,?,?,?,?,?,?)", rows)
+        c.executemany(AVAIL_INSERT, rows)
         if desc:
             c.execute("INSERT INTO book_text VALUES(?,?)", (bid, zlib.compress(desc.encode(), 6)))
             c.execute("INSERT INTO fts_desc(rowid, description) VALUES(?,?)", (bid, desc))

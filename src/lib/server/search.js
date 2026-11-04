@@ -1,17 +1,29 @@
-import { q, db, fresh, memo, cache, libraries, libById, totalBooks } from './db.js';
+import { q, db, fresh, memo, cache, libraries, libById, totalBooks, myFormats } from './db.js';
 import { similarBooks } from './similar.js';
 import { getCSR, tally, topN } from './csr.js';
-import { sameAuthorish, sameWork, words, fold, dl, isbn13, isbnDigits, isbn13Ok, isbn10Ok, isbn13Check, coverUrl, titleKey } from './util.js';
+import { sameAuthorish, sameWork, words, fold, dl, isbn13, isbnDigits, isbn13Ok, isbn10Ok, isbn13Check, coverUrl, titleKey, setInitialCounter } from './util.js';
 
-const COLS = 'b.id,b.title,b.subtitle,b.author,b.series,b.pub_date,b.lang,b.cov,b.rid,b.color,b.pop,b.n_libs,b.lib_mask,b.avail_mask,b.fmt_mask,b.isbn,b.author_id,b.series_id,b.series_pos';
+// "V. E. Schwab" = "Victoria Schwab" only while they are the only spellings with that surname + initial (see util.js sameAuthor1)
+setInitialCounter((surname, initial) => memo('initials', () => {
+  const m = new Map();
+  for (const n of q('SELECT norm FROM author').pluck().all()) { const t = n.split(' '); if (t.length > 1) { const k = t.at(-1) + '|' + t[0][0]; m.set(k, (m.get(k) || 0) + 1); } }
+  return m;
+}).get(surname + '|' + initial) || 0);
+
+const COLS = 'b.id,b.title,b.subtitle,b.author,b.series,b.pub_date,b.lang,b.cov,b.rid,b.color,b.pop,b.n_libs,b.lib_mask,b.avail_mask,b.fmt_mask,b.isbn,b.author_id,b.series_id,b.series_pos,b.pages,b.grade';
 const SORTS = {
   popular: 'b.pop DESC, b.id',
   newest: "b.pub_date DESC, b.pop DESC",
   oldest: "b.pub_date ASC, b.pop DESC",
   title: 'b.st ASC, b.id',
   author: 'b.sa ASC, b.st ASC',
-  libraries: 'b.n_libs DESC, b.pop DESC'
+  libraries: 'b.n_libs DESC, b.pop DESC',
+  available: null                  // free at the libraries in scope first, then popular (needs the mask: see availOrder)
 };
+/** page-count and reading-level bands for the `len` / `rl` filters: [from, to) */
+export const LENGTHS = { short: [1, 200, 'Under 200 pages'], medium: [200, 400, '200–400 pages'], long: [400, 100000, 'Over 400 pages'] };
+export const LEVELS = { k2: [0, 3, 'Grades K–2'], g35: [3, 6, 'Grades 3–5'], g68: [6, 9, 'Grades 6–8'], g912: [9, 13, 'Grades 9–12'] };
+const anyBit = (mask, sel) => { for (let i = 0; sel >= 2 ** i; i++) if (hasBit(sel, i) && hasBit(mask, i)) return true; return false; };
 const CAP = 2500;
 /** "books like X", "similar to X", "more like X", "if you liked X", "read-alikes for X", "what to read after X" ... */
 const LIKE_RE = new RegExp('^\\s*(?:(?:some|any|good|great|more|other)?\\s*(?:books?|novels?|titles?|ebooks?|reads?|stories|something|anything|stuff)\\s+)*' +
@@ -43,17 +55,22 @@ export function parseFilters(sp) {
   if (scope !== 'all' && scope !== 'cards' && !slugs.length) scope = 'all';
   const sel = libs.filter((l) => slugs.includes(l.slug));
   const mask = sel.reduce((a, l) => a + l.bit, 0) || 0;
+  const nums = (k) => csv(g(k)).map(Number).filter(Number.isFinite);
+  // no fmt param -> the visitor's own formats (cookie); fmt=any switches that off
+  const fmtRaw = g('fmt'), mine = myFormats();
   return {
     scope, slugs, mask,
     avail: g('avail') === '1',
     lang: csv(g('lang')),
-    fmt: csv(g('fmt')),
-    genre: csv(g('genre')).map(Number).filter(Number.isFinite),
-    tag: csv(g('tag')).map(Number).filter(Number.isFinite),
+    fmt: fmtRaw === 'any' ? [] : fmtRaw ? csv(fmtRaw) : mine,
+    fmtMine: !fmtRaw && mine.length > 0, myFmts: mine,
+    genre: nums('genre'), tag: nums('tag'),
+    xgenre: nums('xgenre'), xtag: nums('xtag'), xlang: csv(g('xlang')),
+    len: csv(g('len')).filter((k) => LENGTHS[k]), rl: csv(g('rl')).filter((k) => LEVELS[k]),
     author: g('author') ? Number(g('author')) : null,
     y1: g('y1') ? Number(g('y1')) : null,
     y2: g('y2') ? Number(g('y2')) : null,
-    sort: SORTS[g('sort')] ? g('sort') : g('sort') === 'relevance' ? 'relevance' : null,
+    sort: Object.hasOwn(SORTS, g('sort') || '') ? g('sort') : g('sort') === 'relevance' ? 'relevance' : null,
     page: Math.max(1, parseInt(g('page') || '1', 10) || 1),
     per: Math.min(100, Math.max(1, parseInt(g('per') || PER_DEFAULT, 10) || PER_DEFAULT))
   };
@@ -65,6 +82,13 @@ function filterSql(f) {
   if (f.mask) base.push(['(b.lib_mask & ?) != 0', f.mask]);
   if (f.avail) base.push(['(b.avail_mask & ?) != 0', f.mask || allMask]);
   if (f.lang.length) base.push([`b.lang IN (${f.lang.map(() => '?').join(',')})`, ...f.lang]);
+  const marks = (a) => a.map(() => '?').join(',');
+  if (f.xlang?.length) base.push([`b.lang NOT IN (${marks(f.xlang)})`, ...f.xlang]);
+  if (f.xgenre?.length) base.push([`NOT EXISTS (SELECT 1 FROM book_subject z WHERE z.book_id=b.id AND z.subject_id IN (${marks(f.xgenre)}))`, ...f.xgenre]);
+  if (f.xtag?.length) base.push([`NOT EXISTS (SELECT 1 FROM book_tags z WHERE z.book_id=b.id AND z.tag_id IN (${marks(f.xtag)}))`, ...f.xtag]);
+  const bands = (col, keys, table) => keys.length && base.push([`(${keys.map(() => `(${col} >= ? AND ${col} < ?)`).join(' OR ')})`, ...keys.flatMap((k) => table[k].slice(0, 2))]);
+  bands('b.pages', f.len || [], LENGTHS);
+  bands('b.grade', f.rl || [], LEVELS);
   if (f.fmt.length) {
     const fm = formats().filter((x) => f.fmt.includes(x.code)).reduce((a, x) => a + 2 ** x.id, 0);
     if (fm) base.push(['(b.fmt_mask & ?) != 0', fm]);
@@ -108,7 +132,8 @@ export function card(r) {
   }
   return {
     id: r.id, title: r.title, subtitle: r.subtitle, author: r.author, authorId: r.author_id || null, series: r.series, seriesId: r.series_id || null, seriesPos: r.series_pos ?? null, year: r.pub_date ? r.pub_date.slice(0, 4) : null,
-    lang: r.lang, cover: `/covers/${r.id}-s.webp`, color: r.color ? '#' + r.color : null, isbn: r.isbn, libs: have, av
+    lang: r.lang, cover: `/covers/${r.id}-s.webp`, color: r.color ? '#' + r.color : null, isbn: r.isbn, libs: have, av,
+    fmts: formats().filter((x) => hasBit(r.fmt_mask || 0, x.id)).map((x) => x.code), pages: r.pages || null
   };
 }
 
@@ -382,7 +407,9 @@ function packFacets({ lang, libN, fmtN, genres, tags, approx, f }) {
     tags,
     languages: [...lang].sort((a, b) => b[1] - a[1]).slice(0, 14).map(([code, n]) => ({ code, name: langName(code), n })),
     formats: formats().filter((x) => fmtN.get(x.code)).map((x) => ({ code: x.code, name: fmtName(x), n: fmtN.get(x.code) })).sort((a, b) => b.n - a.n),
-    libraries: libs.map((l) => ({ slug: l.slug, name: l.name, n: libN.get(l.id) || 0 }))
+    libraries: libs.map((l) => ({ slug: l.slug, name: l.name, n: libN.get(l.id) || 0 })),
+    // share of books with a page count / reading level, so the UI can say how much a length or level filter can see
+    known: memo('known', () => q('SELECT avg(coalesce(pages, 0) > 0) AS pages, avg(coalesce(grade, -1) >= 0) AS grade FROM book').get())
   };
 }
 function globalFacets() {
@@ -401,7 +428,9 @@ function globalFacets() {
   });
 }
 function selectedInfo(f) {
-  const out = { genres: [], tags: [], author: null };
+  const out = { genres: [], tags: [], author: null, xgenres: [], xtags: [] };
+  if (f.xgenre?.length) out.xgenres = q(`SELECT id, name FROM subject WHERE id IN (${f.xgenre.map(() => '?').join(',')})`).all(...f.xgenre);
+  if (f.xtag?.length) out.xtags = q(`SELECT id, type, name FROM tag WHERE id IN (${f.xtag.map(() => '?').join(',')})`).all(...f.xtag);
   if (f.genre.length) out.genres = q(`SELECT id, name, n FROM subject WHERE id IN (${f.genre.map(() => '?').join(',')})`).all(...f.genre);
   if (f.tag.length) out.tags = q(`SELECT id, type, name, n FROM tag WHERE id IN (${f.tag.map(() => '?').join(',')})`).all(...f.tag);
   if (f.author) out.author = q('SELECT id, name, n FROM author WHERE id=?').get(f.author) || null;
@@ -509,7 +538,7 @@ export function search(sp, { mode = 'all' } = {}) {
   if (rows.length && /fuzzy/.test(res.via) && Math.max(...rows.map((r) => r.tmin)) < 0.5) res.weak = true;   // only trigram look-alikes, nothing really matches
   const sort = f.sort && f.sort !== 'relevance' ? f.sort : 'relevance';
   if (sort === 'relevance') rows.sort((a, b) => b.score - a.score);
-  else sortRows(rows, sort);
+  else sortRows(rows, sort, f);
   // collapse other editions of the same title by the same author in the same language ("frankenstein" had 7 in the first 48); the best-ranked one stays
   { const seen = new Map(); let w = 0;
     for (const r of rows) {
@@ -529,8 +558,10 @@ export function search(sp, { mode = 'all' } = {}) {
   return res;
 }
 
-function sortRows(rows, sort) {
+function sortRows(rows, sort, f) {
+  const m = f?.mask || libraries().reduce((a, l) => a + l.bit, 0);
   const cmp = {
+    available: (a, b) => Number(anyBit(b.avail_mask, m)) - Number(anyBit(a.avail_mask, m)) || (b.score ?? 0) - (a.score ?? 0) || b.pop - a.pop,
     popular: (a, b) => b.pop - a.pop,
     newest: (a, b) => (b.pub_date || '').localeCompare(a.pub_date || '') || b.pop - a.pop,
     oldest: (a, b) => (a.pub_date || '9').localeCompare(b.pub_date || '9') || b.pop - a.pop,
@@ -541,11 +572,17 @@ function sortRows(rows, sort) {
   rows.sort(cmp);
 }
 
+/** "available first": books with a free copy at the libraries in scope, then by popularity. The mask is a computed integer, never user text. */
+function availOrder(f) {
+  const m = f.mask || libraries().reduce((a, l) => a + l.bit, 0);
+  return `((b.avail_mask & ${Math.trunc(m)}) != 0) DESC, b.pop DESC, b.id`;
+}
+
 function browse(res, f, fs, t0) {
   const sort = f.sort && f.sort !== 'relevance' ? f.sort : 'popular';
   res.sort = sort; res.via = 'browse';
   const start = (f.page - 1) * f.per;
-  const order = SORTS[sort];
+  const order = sort === 'available' ? availOrder(f) : SORTS[sort];
   const sql = `SELECT ${COLS} FROM b_view b WHERE 1=1${fs.where} ORDER BY ${order} LIMIT ? OFFSET ?`.replace('b_view', 'book');
   const rows = q(sql).all(...fs.params, f.per, start);
   res.items = rows.map(card);

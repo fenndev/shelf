@@ -41,6 +41,7 @@ def slim(x):
         "pd": (x.get("publishDate") or "")[:10],
         "sm": (x.get("sample") or {}).get("href"),
         "ss": series_of(x),
+        "lv": [{k: l.get(k) for k in ("id", "value")} for l in x.get("levels") or []],
     }
 
 

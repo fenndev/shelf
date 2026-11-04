@@ -95,44 +95,65 @@ def load_ss():
     return ss
 
 
-def series(conn, log=print, rebuild=False):
+def series(conn, log=print, rebuild=True):
     """book.series_id / series_pos / book.series (canonical display name) from OverDrive detailedSeries, falling back to the
-    library-supplied series text.  Series with a single work are dropped (nothing to browse)."""
+    library-supplied series text. Recomputed for every book each run (a few seconds), so IDs come from the `series` table by key.
+
+    Name variants merge ("Discworld" / "The Discworld Series"), but one name can belong to unrelated series ("Border Trilogy" by
+    Cormac McCarthy and by Amanda Scott): inside a name, books are grouped when they share an author or OverDrive's series id
+    (continuations like Spenser by Parker / Atkins share the id). The biggest group keeps the plain key; the others become
+    "<key>#<lead author>". Books with no author and no id join the biggest group. Single-book series are dropped."""
     ensure(conn)
     conn.execute("CREATE TABLE IF NOT EXISTS series(id INTEGER PRIMARY KEY, norm TEXT UNIQUE, name TEXT NOT NULL, n INTEGER DEFAULT 0)")
-    if rebuild: conn.execute("UPDATE book SET series_id=NULL, series_pos=NULL")
     ss = load_ss()
     eds = collections.defaultdict(list)
     for b, t in conn.execute("SELECT book_id, tid FROM edition WHERE tid IS NOT NULL"): eds[b].append(str(t))
+    auth = collections.defaultdict(set)
+    for b, aid in conn.execute("SELECT book_id, author_id FROM book_author WHERE role='Author'"): auth[b].add(aid)
+    anorm = dict(conn.execute("SELECT id, norm FROM author"))
     ids = {n: i for i, n in conn.execute("SELECT id, norm FROM series")}
     nxt = (max(ids.values()) if ids else 0) + 1
-    names = collections.defaultdict(collections.Counter)   # norm -> raw spellings (for the display name)
-    todo = []
-    for b, tid, raw, title in conn.execute("SELECT id, tid, series, title FROM book WHERE series_id IS NULL").fetchall():
+    names = collections.defaultdict(collections.Counter)   # key -> raw spellings (for the display name)
+    by_key = collections.defaultdict(list)                  # key -> [(book, pos, od series id)]
+    for b, tid, raw, title in conn.execute("SELECT id, tid, series, title FROM book").fetchall():
         v = ss.get(str(tid))
         if not v:
             for t in eds.get(b, ()):
                 if ss.get(t): v = ss[t]; break
-        if v: name, order = v[1], v[2]
-        elif raw and raw.strip(): name, order = raw.strip(), None
+        if v: name, order, od = v[1], v[2], v[0]
+        elif raw and raw.strip(): name, order, od = raw.strip(), None, None
         else: continue
         k = series_norm(name)
         if len(k) < 2: continue
         names[k][html.unescape(name).strip()] += 1
-        todo.append((b, k, parse_pos(order, title)))
-    cnt = collections.Counter(k for _, k, _ in todo)
+        by_key[k].append((b, parse_pos(order, title), od))
     rows = []
-    for b, k, pos in todo:
-        if k not in ids and cnt[k] < 2: continue          # singleton series: nothing to browse
-        if k not in ids:
-            ids[k] = nxt; nxt += 1
-            conn.execute("INSERT INTO series(id, norm, name) VALUES(?,?,?)", (ids[k], k, names[k].most_common(1)[0][0]))
-        rows.append((ids[k], pos, b))
+    for k, members in by_key.items():
+        groups = []                                        # [members, authors, od ids]
+        loose = []
+        for m in members:
+            a, o = auth.get(m[0], set()), {m[2]} if m[2] else set()
+            if not a and not o: loose.append(m); continue
+            hit = [g for g in groups if (g[1] & a) or (g[2] & o)]
+            ng = [[m], set(a), set(o)]
+            for g in hit: ng[0] += g[0]; ng[1] |= g[1]; ng[2] |= g[2]; groups.remove(g)
+            groups.append(ng)
+        groups.sort(key=lambda g: -len(g[0]))
+        if groups: groups[0][0] += loose
+        else: groups = [[loose, set(), set()]]
+        for gi, (ms, a, _) in enumerate(groups):
+            if len(ms) < 2: continue                         # nothing to browse
+            key = k if gi == 0 else k + "#" + min((anorm.get(x, "") for x in a), default=str(gi))
+            if key not in ids:
+                ids[key] = nxt; nxt += 1
+                conn.execute("INSERT INTO series(id, norm, name) VALUES(?,?,?)", (ids[key], key, names[k].most_common(1)[0][0]))
+            rows.extend((ids[key], pos, b) for b, pos, _ in ms)
+    conn.execute("UPDATE book SET series_id=NULL, series_pos=NULL")
     conn.executemany("UPDATE book SET series_id=?, series_pos=? WHERE id=?", rows)
     conn.execute("UPDATE book SET series=(SELECT name FROM series WHERE series.id=book.series_id) WHERE series_id IS NOT NULL")
     conn.execute("UPDATE series SET n=(SELECT count(*) FROM book WHERE series_id=series.id)")
     conn.execute("DELETE FROM series WHERE n=0")
-    return len(rows), len(ids)
+    return len(rows), conn.execute("SELECT count(*) FROM series").fetchone()[0]
 
 
 def run(conn, log=print):

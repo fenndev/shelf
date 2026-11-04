@@ -95,6 +95,19 @@ export function sameAuthorish(a, b) {
   const [ax, bx] = [alt(a), alt(b)];
   return (ax != null && sameAuthor1(ax, b)) || (bx != null && sameAuthor1(a, bx));
 }
+/** given-name variants of one person (Fanny Burney = Frances Burney) */
+const NICK = [['frances', 'fanny', 'francesca'], ['william', 'bill', 'will', 'billy'], ['robert', 'bob', 'rob', 'bobby'], ['richard', 'dick', 'rick'],
+  ['elizabeth', 'liz', 'beth', 'betty', 'eliza', 'lizzie', 'betsy'], ['katherine', 'catherine', 'kate', 'katie', 'kathy', 'kathryn'],
+  ['margaret', 'peggy', 'maggie', 'meg', 'margo'], ['james', 'jim', 'jimmy', 'jamie'], ['edward', 'ted', 'ned', 'eddie'], ['anthony', 'tony'],
+  ['john', 'jack', 'johnny'], ['henry', 'harry', 'hank'], ['mary', 'molly', 'polly', 'mae'], ['sarah', 'sally', 'sara'], ['charles', 'chuck', 'charlie'],
+  ['alexander', 'alex', 'sandy'], ['christopher', 'chris'], ['nicholas', 'nick'], ['patricia', 'pat', 'patty', 'trish'], ['susan', 'sue', 'suzy'],
+  ['victoria', 'vicky', 'tori'], ['jennifer', 'jen', 'jenny'], ['rebecca', 'becky'], ['deborah', 'debbie', 'deb'], ['theodore', 'teddy', 'theo'],
+  ['ann', 'anne', 'anna', 'nancy', 'annie'], ['helen', 'nell', 'nellie'], ['eleanor', 'nora', 'ellie'], ['lawrence', 'larry'], ['gerald', 'jerry']];
+const NICK_OF = new Map(NICK.flatMap((g, i) => g.map((n) => [n, i])));
+/** how many authors in the index share a surname and a first initial (set from search.js; util.js stays DB-free) */
+let initialCount = () => 99;
+export function setInitialCounter(fn) { initialCount = fn; }
+
 function sameAuthor1(a, b) {
   a = (a || '').toLowerCase().trim(); b = (b || '').toLowerCase().trim();
   if (a === b) return true;
@@ -107,11 +120,16 @@ function sameAuthor1(a, b) {
   const [fa, fb] = [pa[0], pb[0]];
   // the same first name: equal, a typo or spelling variant (Frances/Francis, Jacob/Jakob), or a short form (Josh/Joshua) -- NOT Mandy/Michael, Skye/Susan, Roy/Richard
   if (fa === fb || (fa.length >= 5 && fb.length >= 5 && dl(fa, fb, 1) <= 1) || (Math.min(fa.length, fb.length) >= 3 && (fa.startsWith(fb) || fb.startsWith(fa)))) return true;
+  if (NICK_OF.has(fa) && NICK_OF.get(fa) === NICK_OF.get(fb)) return true;            // Fanny / Frances Burney
   const lead = (p) => { let i = 0; while (i < p.length && p[i].length === 1) i++; return i >= 2 ? p.slice(0, i).join('') : null; };
   if ((fa.length <= 3 && lead(pb) === fa) || (fb.length <= 3 && lead(pa) === fb)) return true;      // "T. J. Klune" / "TJ Klune"
   if (fa.length === 1 || fb.length === 1) {                         // an initial standing for the other's first name
-    if (fa[0] !== fb[0] || pa.length !== pb.length) return false;
-    return pa.every((x, i) => x[0] === pb[i][0]);
+    if (fa[0] !== fb[0]) return false;
+    if (pa.length === pb.length) return pa.every((x, i) => x[0] === pb[i][0]);
+    // "V. E. Schwab" / "Victoria Schwab": a different number of given names is only trusted when these are the only two
+    // spellings with that surname and initial in the index ("C. C. Hunter" / "Cari Hunter" sit among other C. Hunters)
+    const ini = pa.every((x) => x.length === 1) ? pa : pb.every((x) => x.length === 1) ? pb : null;
+    return !!ini && sa === sb && sa.length >= 4 && initialCount(sa, fa[0]) <= 2;
   }
   return false;
 }
@@ -121,11 +139,24 @@ function sameAuthor1(a, b) {
  *     have different series positions, different volume numbers, or different (non-boilerplate) subtitles. */
 const NUMWORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, uno: 1, dos: 2, tres: 3, un: 1, deux: 2, trois: 3 };
 const SUB_NOISE = new Set(('a an the and or of in to for with from by edition editions unabridged abridged annotated illustrated complete text novel memoir story stories anniversary collectors collector original revised classic classics special deluxe paperback hardcover large print library audiobook ebook new updated expanded movie tie book books volume vol volumen tome tomo part number no band issue teil heft numero light manga graphic omnibus').split(' '));
+const CJK = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10, 上: 1, 中: 2, 下: 3 };
+const cjkNum = (s) => { if (!s.includes('十')) return CJK[s]; const [t, o] = s.split('十'); return (t ? CJK[t] : 1) * 10 + (o ? CJK[o] : 0); };
+const ROMAN = 'm{0,3}(?:cm|cd|d?c{0,3})(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})';
+const romanNum = (s) => { const v = { i: 1, v: 5, x: 10, l: 50, c: 100, d: 500, m: 1000 }; let n = 0; for (let i = 0; i < s.length; i++) n += v[s[i]] < (v[s[i + 1]] || 0) ? -v[s[i]] : v[s[i]]; return n; };
 function volNums(t) {
-  const f = fold(t).replace(/\b\d+\s*(?:st|nd|rd|th)\b/g, ' ').replace(/\(.*?\)|\[.*?\]/g, (m) => ' ' + m.slice(1, -1) + ' ');   // "50th Anniversary" is not a volume   // numbers inside brackets count too: "(Dioses y monstruos 3.1)"
+  const raw = fold(t);
+  const f = raw.replace(/[【】「」『』〈〉《》]/g, ' ').replace(/\b\d+\s*(?:st|nd|rd|th)\b/g, ' ').replace(/\(.*?\)|\[.*?\]/g, (m) => ' ' + m.slice(1, -1) + ' ');   // "50th Anniversary" is not a volume   // numbers inside brackets count too: "(Dioses y monstruos 3.1)"
   const out = new Set();
   for (const m of f.matchAll(/\d+(?:\.\d+)?/g)) { const n = parseFloat(m[0]); if (n < 1000) out.add(n); }
   for (const m of f.matchAll(/\b(?:vol(?:ume|umen|\.)?|book|part|tome|tomo|no\.?|#)\s*(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|uno|dos|tres|un|deux|trois)\b/g)) out.add(NUMWORDS[m[1]]);
+  // CJK volume markers: 第三卷 / 卷三 / 上册 / a bracketed or space-separated 上 中 下 一…十 ("天龙八部（一）" — 八 inside the word is not one)
+  for (const m of f.matchAll(/第([一二三四五六七八九十]{1,3})[卷册冊部集巻篇回辑輯]/g)) out.add(cjkNum(m[1]));
+  for (const m of f.matchAll(/[卷巻]([一二三四五六七八九十]{1,3})/g)) out.add(cjkNum(m[1]));
+  for (const m of f.matchAll(/([上中下])[册冊卷巻部集]/g)) out.add(CJK[m[1]]);
+  for (const m of f.matchAll(/(?:^|[\s,，.:：])([上中下]|[一二三四五六七八九十]{1,3})(?=[\s,，.:：]|$)/g)) out.add(cjkNum(m[1]));
+  // Roman numerals in brackets, after Part / Book / Volume, or ending the title after a comma or colon: "(II)", "Part IV", "Saga, III"
+  const R = new RegExp(`[(\\[]\\s*(${ROMAN})\\s*[)\\]]|\\b(?:vol(?:ume|umen|\\.)?|book|part|tome|tomo|band|libro|livre|teil)\\s+(${ROMAN})\\b|[,:]\\s*(${ROMAN})\\s*$`, 'g');
+  for (const m of raw.matchAll(R)) { const r = m[1] || m[2] || m[3]; if (r) out.add(romanNum(r)); }
   return out;
 }
 const tokset = (s) => new Set((s.match(WORD) || []).filter((w) => !SUB_NOISE.has(w) && !/^\d+$/.test(w)));
@@ -142,6 +173,17 @@ export function sameWork(a, b) {
   const flat = (t) => (fold(t).replace(/\(.*?\)|\[.*?\]/g, ' ').match(WORD) || []).join(' ');
   if (flat(a.title) === flat(b.title)) return true;     // the very same title: editions that only carry different subtitle metadata ("Frankenstein" / "Frankenstein: Annotated…") are one work
   if (disjoint(tailTokens(a.title), tailTokens(b.title))) return false;     // "Microbites: Gladiators" / "Microbites: Dinosaurs"
+  // only one TITLE carries a ": tail" ("Batman: Year One" vs "Batman"): a different work, unless the other edition has the same words in
+  // its subtitle field ("Sapiens" + subtitle "A Brief History…"), or the tail is an alternative title or a description (below)
+  { const ta = tailTokens(a.title), tb = tailTokens(b.title);
+    if (!ta.size !== !tb.size) {
+      const [tail, owner, other] = ta.size ? [ta, a, b] : [tb, b, a];
+      const rawTail = fold(owner.title).replace(/^[^:;—]*(?::|;| - | — )\s*/, '');
+      const os = tokset(fold(other.subtitle || '').replace(/\(.*?\)|\[.*?\]/g, ' '));
+      const shared = [...tail].filter((w) => os.has(w)).length;
+      // a tail that describes the book ("a romance of many dimensions", "being the whole story of…") is still that book
+      if (!/^(or|a|an|being)\b/.test(rawTail) && shared / tail.size < 0.5) return false;
+    } }
   const sa = subTokens(a), sb = subTokens(b);
   if (sa.size && sb.size) {
     const common = [...sa].filter((w) => sb.has(w)).length;

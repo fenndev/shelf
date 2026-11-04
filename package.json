@@ -10,7 +10,8 @@
     "lib": "python3 pipeline/cli.py",
     "check": "node scripts/check.mjs",
     "smoke": "node scripts/smoke.mjs",
-    "test": "npm run check && npm run smoke"
+    "unit": "node scripts/unit.mjs",
+    "test": "npm run check && npm run unit && npm run smoke"
   },
   "devDependencies": {
     "@sveltejs/adapter-node": "^6.0.1",

@@ -28,9 +28,11 @@ Crawling: `python3 pipeline/cli.py seed` (add + crawl the list), `availability -
 ## Architecture
 - **Search:** `src/lib/server/search.js` handles queries, ranking and facets. Facets are exact via an in-memory CSR. Free-text match sets are capped at 2,500, and above that the UI flags counts as "approximate".
 - **Book detail, live availability:** `src/lib/server/libs.js`. DB access: `db.js`.
+- **Badges / status:** `cardStatus` in `libs.js` (`/api/status`, bulk live availability, 5-min cache), `badge` / `bestPlace` / `loadStatus` (batched) in `src/lib/client.js`. Visitor formats: cookie `shelf_fmts` -> `myFormats()` (db.js) -> default `fmt` in `parseFilters`; `fmt=any` overrides.
+- **Details:** `pipeline/details.py` (`cli.py details`): reading levels from OverDrive, page counts from Open Library; `book.grade` -1 / `pages` 0 = looked up, none found.
 - **Your libraries:** cookie `shelf_libs` (comma-separated slugs), parsed in `hooks.server.js` into an `AsyncLocalStorage` store; `libraries()` in `db.js` marks those `held` per request. Never put `held` into memoised results (facet caches are shared across visitors).
 - **Similarity:** `pipeline/similar.py` builds TF-IDF over descriptions plus weighted subject/BISAC/tag/author/series tokens, reduces it with SVD to 256 dims, and stores int8 vectors in table `embed` (about 105 MB). At query time, `src/lib/server/similar.js` runs a brute-force cosine scan with filters applied inside the scan. It then adds series and author sibling candidates, reranks (RRF fusion plus a popularity prior), and dedupes: no other editions or languages of the same work, at most 3 per author or series. Results are memoised. Each crawl embeds new works via `similar.update_missing`.
-- **Same-work dedupe:** `sameWork` in `src/lib/server/util.js` checks normalised title, series position, volume/issue numbers and subtitle. Author variants merge only when first names agree. On series pages, `sameTitleLoose` drops near-identical twins and omnibus editions. No DB-level merge was run.
+- **Same-work dedupe:** `sameWork` in `src/lib/server/util.js` checks normalised title, series position, volume/issue numbers (incl. CJK 上/中/下, 第三卷 and Roman numerals) and subtitle; a ": tail" on only one title is another work unless it describes the book ("a romance of…", "Or, …"). Author variants merge when first names agree, are nicknames (Fanny/Frances), or initials vs a full name with no other author sharing that surname + initial (`setInitialCounter`, fed from the author table in search.js). On series pages, `sameTitleLoose` drops near-identical twins and omnibus editions. No DB-level merge was run.
 - **Covers:** OverDrive, then Open Library by ISBN (`?default=false`), then a generated SVG. Google Books is excluded because it returns 429s. Lookups run once per book and are stored in table `cover` (src od/ol/none, with a retry-after for negative results). Images are cached lazily as WebP in `data/covers` with LRU eviction capped by COVER_CACHE_MB. The cache is disposable.
 - **Crawl:** `pipeline/cli.py` runs jobs in the foreground under `data/crawl.lock`: `crawl.py` (thunder `/libraries/{key}/media`; the API caps a query at 200 pages × 100, so it splits by maturity → language → BISAC → subject), enrich of new works, incremental merge, `derive` (authors/series), then `similar.update_missing`. A refresh under 90% of the reported total is rejected. The bitmask design allows at most 52 libraries.
 
@@ -40,15 +42,12 @@ Crawling: `python3 pipeline/cli.py seed` (add + crawl the list), `availability -
 - To rebuild from scratch: `python3 pipeline/cli.py seed` (creates the DB, crawls every library in `libraries.py`).
 
 ## Known issues / next steps (priority order)
+(F1–F4 are fixed: CJK / Roman volume markers, same-name series by different authors split using OverDrive's series id + shared authors, nickname and initials author variants, one-sided ": tail" titles. `npm run unit` covers them.)
 1. **Crawl cost:** big libraries need ~10–15k requests per full crawl (subject/BISAC slices overlap ~2.3×), so `refresh --all` is weekly and `availability --all` nightly. Sno-Isle has two 27k-title slices that only the sort-order fallback reaches; check its coverage line.
-2. **F1:** CJK volume markers (上/中/下, 一…十) and bracketed Roman numerals aren't recognised as volumes. About 52 clusters and 95 hidden volumes, e.g. 天龙八部. Fix in `sameWork`/volume parsing in util.js.
-3. **F3:** series dedupe has no author check, giving 68 cross-author clusters.
-4. **F4:** the first-name rule splits the same person in 8 cases (V. E. / Victoria Schwab, Frances / Fanny Burney…). Loosen the initials and nickname rules.
-5. **F2:** "Title" merges with "Title: other-work subtitle" (one-sided subtitle), about 60 wrong merges.
-6. Trivia: [Jack]/[Days] bracket artifacts in titles.
-7. Overall, about 4–5% of merged clusters are wrong.
-8. The DB didn't shrink (1.03 GB vs 0.97 GB originally; see README "Limitations").
-9. Narnia doesn't surface as similar to The Hobbit.
+2. Trivia: [Jack]/[Days] bracket artifacts in titles.
+3. Overall, about 4–5% of merged clusters are wrong.
+4. The DB didn't shrink (1.03 GB vs 0.97 GB originally; see README "Limitations").
+5. Narnia doesn't surface as similar to The Hobbit.
 
 Ruled out: Hoopla (SPL and KCLS license only comics, video and music there, not ebooks; the partner API is for library use only).
 Out of scope: the "Tinder for Books" swipe mode. Do not build it.

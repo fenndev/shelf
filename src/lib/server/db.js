@@ -17,8 +17,17 @@ export function db() {
     _db.pragma('mmap_size = 2147483648');
     _db.pragma('temp_store = MEMORY');
     _db.pragma('synchronous = NORMAL');
+    migrate(_db);
   }
   return _db;
+}
+
+/** Columns added after the first release; the Python pipeline (merge.migrate) adds the same ones. */
+const MIGRATIONS = [['library', 'avail_at', 'TEXT'], ['avail', 'wait', 'INTEGER'], ['book', 'pages', 'INTEGER'],
+  ['book', 'grade', 'REAL'], ['book', 'lexile', 'INTEGER'], ['book', 'interest', 'TEXT']];
+function migrate(d) {
+  for (const [t, c, type] of MIGRATIONS)
+    if (!d.prepare(`PRAGMA table_info(${t})`).all().some((r) => r.name === c)) d.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${type}`);
 }
 
 const stmts = new Map();
@@ -47,7 +56,13 @@ export function memo(key, fn) {
 
 /** Per-request context: the visitor's own library selection (cookie `shelf_libs`), set in hooks.server.js. */
 export const request = new AsyncLocalStorage();
-export const COOKIE = 'shelf_libs';
+export const COOKIE = 'shelf_libs', FMT_COOKIE = 'shelf_fmts';
+/** the visitor's usable formats (format codes), [] = no preference */
+export const myFormats = () => request.getStore()?.fmts || [];
+export function parseFormats(v) {
+  const known = new Set(memo('fmtcodes', () => q('SELECT code FROM format').pluck().all()));
+  return [...new Set(String(v || '').split(',').filter((c) => known.has(c)))];
+}
 
 function baseLibraries() {
   fresh();

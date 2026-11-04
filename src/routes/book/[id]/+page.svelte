@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import Cover from '#lib/Cover.svelte';
   import BookCard from '#lib/BookCard.svelte';
-  import { favs, shortName, seriesLabel } from '#lib/client.js';
+  import { favs, shortName, seriesLabel, bestPlace } from '#lib/client.js';
   let { data } = $props();
   const b = $derived(data.book);
   let live = $state({}), liveState = $state('loading'), sim = $state(null), expanded = $state(false), fav = $state(false);
@@ -18,15 +18,19 @@
   const long = $derived(b.description.length > 700);
   const rows = $derived(b.availability.map((a) => ({ ...a, l: live[a.rid] })));
   const canBorrow = (r) => { const v = r.l && !r.l.error ? r.l : r; return v.always || v.available > 0; };
-  // best place to borrow: one of your libraries with a copy free now, else your library, else any library that has a copy free
-  const primary = $derived(rows.find((r) => r.held && canBorrow(r)) || rows.find((r) => r.held) || rows.find(canBorrow) || rows[0]);
+  /** live numbers when Libby answered, else the snapshot, in the shape bestPlace() expects */
+  const st = (r) => { const v = r.l && !r.l.error ? r.l : r; return { r, always: !!v.always, avail: v.available ?? 0, owned: v.owned ?? 0, holds: v.holds ?? 0, wait: v.waitDays ?? null }; };
+  // best place to borrow: among your libraries a free copy (always-available first), else the shortest wait; otherwise the same over every library
+  const primary = $derived((bestPlace(rows.filter((r) => r.held).map(st)) || bestPlace(rows.map(st)))?.r);
+  const INTEREST = { LG: 'interest K–3', MG: 'interest grades 4–8', 'MG+': 'interest grades 6+', UG: 'interest grades 9–12' };
   const tagTypes = { audience: 'Audience', bisac: 'Category', series: 'Series', publisher: 'Publisher', language: 'Language' };
   function status(r) {
     const v = r.l && !r.l.error ? r.l : null;
     const avail = v ? v.available : r.available, owned = v ? v.owned : r.owned, holds = v ? v.holds : r.holds, always = v ? v.always : r.always;
-    if (always) return { t: 'Always available', c: 'text-ok', dot: 'bg-ok' };
+    const wait = v ? v.waitDays : r.waitDays;
+    if (always) return { t: '∞ Always available (no waitlist)', c: 'text-ok font-semibold', dot: 'bg-ok' };
     if (avail > 0) return { t: `${avail} of ${owned} available`, c: 'text-ok', dot: 'bg-ok' };
-    return { t: `Waitlist · ${holds} hold${holds === 1 ? '' : 's'} on ${owned} cop${owned === 1 ? 'y' : 'ies'}${v?.waitDays ? ` · ~${v.waitDays} days` : ''}`, c: 'text-star', dot: 'bg-star' };
+    return { t: `Waitlist · ${holds} hold${holds === 1 ? '' : 's'} on ${owned} cop${owned === 1 ? 'y' : 'ies'}${wait ? ` · ~${wait} days` : ''}`, c: 'text-star', dot: 'bg-star' };
   }
 </script>
 
@@ -54,6 +58,8 @@
       {#if b.publisher}<div><dt class="inline mr-1.5">Publisher</dt><dd class="inline text-ink">{b.publisher}</dd></div>{/if}
       {#if b.pubDate}<div><dt class="inline mr-1.5">Published</dt><dd class="inline text-ink">{b.pubDate.slice(0, 10)}</dd></div>{/if}
       {#if b.langName}<div><dt class="inline mr-1.5">Language</dt><dd class="inline text-ink">{b.langName}</dd></div>{/if}
+      {#if b.pages}<div><dt class="inline mr-1.5">Length</dt><dd class="inline text-ink">about {b.pages} pages</dd></div>{/if}
+      {#if b.grade != null || b.lexile != null}<div><dt class="inline mr-1.5">Reading level</dt><dd class="inline text-ink">{[b.grade != null ? `grade ${b.grade < 1 ? 'K' : +b.grade.toFixed(1)}` : '', b.lexile != null ? (b.lexile === 0 ? 'Lexile BR' : `Lexile ${b.lexile}L`) : '', INTEREST[b.interest] || ''].filter(Boolean).join(' · ')}</dd></div>{/if}
       {#if b.isbns.length}<div><dt class="inline mr-1.5">ISBN</dt><dd class="inline select-all font-mono text-ink">{b.isbns[0]}</dd></div>{/if}
     </dl>
 

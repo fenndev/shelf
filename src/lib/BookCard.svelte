@@ -1,17 +1,23 @@
 <script>
   import Cover from './Cover.svelte';
-  import { shortName, favs, seriesLabel, langLabel } from './client.js';
-  let { book, libs, scope = [], eager = false, why = null, onfav = null } = $props();
-  const byId = $derived(new Map(libs.map((l) => [l.id, l])));
-  const chips = $derived.by(() => {
-    const out = [];
-    for (const id of book.libs) {
-      const l = byId.get(id); if (!l) continue;
-      out.push({ l, avail: book.av.includes(id) });
-    }
-    out.sort((a, b) => Number(b.l.held) - Number(a.l.held) || Number(b.avail) - Number(a.avail));
-    return out;
+  import { favs, seriesLabel, langLabel, loadStatus, badge, formatBadges } from './client.js';
+  let { book, libs, eager = false, why = null, onfav = null } = $props();
+  let status = $state(null), el = $state();
+  // ask for live status once the card is (nearly) on screen
+  $effect(() => {
+    const id = book.id; status = null;
+    if (!el) return;
+    const io = new IntersectionObserver((es) => {
+      if (!es[0].isIntersecting) return;
+      io.disconnect();
+      loadStatus(id).then((s) => { if (book.id === id) status = s; });
+    }, { rootMargin: '300px' });
+    io.observe(el);
+    return () => io.disconnect();
   });
+  const bd = $derived(badge(book, libs, status));
+  const fmts = $derived(formatBadges(book.fmts));
+  const tone = { free: 'border-ok/40 bg-ok/10 text-ok', always: 'border-ok bg-ok text-paper', wait: 'border-star/40 bg-star/10 text-ink', none: 'border-rule text-ink2' };
   let fav = $state(false);
   $effect(() => { fav = favs.get().includes(book.id); });
   function toggle(e) {
@@ -22,7 +28,7 @@
   }
 </script>
 
-<div class="group relative flex flex-col gap-2 rounded-lg p-2 transition hover:bg-card hover:shadow-[var(--shadow)] focus-within:bg-card" data-testid="book-card">
+<div bind:this={el} class="group relative flex flex-col gap-2 rounded-lg p-2 transition hover:bg-card hover:shadow-[var(--shadow)] focus-within:bg-card" data-testid="book-card">
   <div class="relative">
     <Cover {book} {eager} />
     <button type="button" onclick={toggle} aria-label={fav ? 'Remove from saved' : 'Save'} aria-pressed={fav}
@@ -38,14 +44,15 @@
     <div class="mt-1.5 flex flex-wrap items-center gap-1">
       {#if book.lang && book.lang !== 'en'}<span class="rounded bg-rule px-1.5 py-px text-[10px] font-semibold leading-4 text-ink" title="Language: {langLabel(book.lang)}">{langLabel(book.lang)}</span>{/if}
       {#if book.alsoLangs?.length}<span class="rounded bg-rule px-1.5 py-px text-[10px] font-semibold leading-4 text-ink" title="Also in {book.alsoLangs.map(langLabel).join(', ')}">+{book.alsoLangs.length} {book.alsoLangs.length === 1 ? 'language' : 'languages'}</span>{/if}
-      {#each chips.slice(0, 4) as c (c.l.id)}
-        <span title="{c.l.name}: {c.avail ? 'available now' : 'waitlist'}"
-          class="inline-flex items-center gap-1 rounded border px-1.5 py-px text-[10px] font-medium leading-4 {c.l.held ? 'border-ok/40 bg-ok/10' : 'border-rule'} {c.avail ? 'text-ok' : 'text-ink2'}">
-          <span class="h-1.5 w-1.5 rounded-full {c.avail ? 'bg-ok' : 'bg-star'}"></span>{shortName(c.l.name)}
-        </span>
-      {/each}
-      {#if chips.length > 4}<span class="text-[10px] text-ink2">+{chips.length - 4}</span>{/if}
-      {#if !chips.length}<span class="text-[10px] text-ink2">not at any indexed library</span>{/if}
+      {#each fmts as f (f)}<span class="rounded border border-rule px-1.5 py-px text-[10px] leading-4 text-ink2">{f}</span>{/each}
+      {#if book.pages}<span class="text-[10px] leading-4 text-ink2">{book.pages} pp</span>{/if}
+    </div>
+    <div class="mt-1.5">
+      <span data-testid="badge" data-kind={bd.kind} title={bd.title || ''}
+        class="inline-flex max-w-full items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] font-semibold leading-4 {tone[bd.kind]}">
+        {#if bd.kind === 'always'}<span aria-hidden="true">∞</span>{:else}<span class="h-1.5 w-1.5 shrink-0 rounded-full {bd.kind === 'free' ? 'bg-ok' : bd.kind === 'wait' ? 'bg-star' : 'bg-rule'}"></span>{/if}
+        <span class="truncate">{bd.text}{#if bd.sub}<span class="font-normal opacity-80">{' · ' + bd.sub}</span>{/if}</span>
+      </span>
     </div>
   </div>
 </div>

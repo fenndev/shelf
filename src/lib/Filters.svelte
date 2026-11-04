@@ -1,5 +1,5 @@
 <script>
-  import { nf, shortName } from './client.js';
+  import { nf, shortName, LENGTH_LABELS, LEVEL_LABELS } from './client.js';
   let { p = $bindable(), facets, sel, onchange, libs } = $props();
   let more = $state({ genre: false, bisac: false, series: false, publisher: false, audience: false });
   let tagQ = $state('');
@@ -8,16 +8,25 @@
   const mineSet = $derived(new Set(libs.filter((l) => l.held).map((l) => l.slug)));
   // facet counts come from a shared cache, so "mine" is applied here from the visitor's own list
   const libList = $derived((facets?.libraries || libs).map((l) => ({ ...l, held: mineSet.has(l.slug) })).sort((a, b) => Number(b.held) - Number(a.held)));
-  const scopeKey = $derived(p.libs === 'cards' ? 'cards' : p.libs === 'all' ? 'all' : 'custom');
+  // no libs param = the server default: your libraries when you picked some, else all
+  const scopeKey = $derived(p.libs === 'cards' || (!p.libs && heldAny) ? 'cards' : p.libs === 'all' || !p.libs ? 'all' : 'custom');
   const chosen = $derived(new Set((p.libs && p.libs !== 'all' && p.libs !== 'cards' ? p.libs : '').split(',').filter(Boolean)));
 
   function setScope(s) { p.libs = s; onchange(); }
   function toggleLib(slug) {
-    const cur = p.libs === 'cards' ? libs.filter((l) => l.held).map((l) => l.slug) : p.libs === 'all' || !p.libs ? [] : p.libs.split(',');
+    const cur = scopeKey === 'cards' ? libs.filter((l) => l.held).map((l) => l.slug) : scopeKey === 'all' ? [] : p.libs.split(',');
     const i = cur.indexOf(slug); if (i >= 0) cur.splice(i, 1); else cur.push(slug);
     p.libs = cur.length ? cur.join(',') : 'all'; onchange();
   }
+  /** include and exclude are exclusive: turning one on turns the other off */
+  function exclude(key, val) {
+    const xk = 'x' + key, inc = key;
+    p[inc] = p[inc].filter((v) => v !== val);
+    p[xk] = p[xk].includes(val) ? p[xk].filter((v) => v !== val) : [...p[xk], val];
+    onchange();
+  }
   function toggle(key, val) {
+    if (p['x' + key]?.includes(val)) p['x' + key] = p['x' + key].filter((v) => v !== val);
     const a = [...p[key]]; const i = a.indexOf(val);
     if (i >= 0) a.splice(i, 1); else a.push(val);
     p[key] = a; onchange();
@@ -44,6 +53,14 @@
   });
 </script>
 
+{#snippet chipX(key, val, name, n)}
+  {@const on = p[key].includes(val)}
+  {@const off = p['x' + key]?.includes(val)}
+  <span class="inline-flex max-w-full items-stretch">
+    <button class="chip min-w-0 !rounded-r-none" class:on class:line-through={off} class:opacity-60={off} onclick={() => toggle(key, val)} aria-pressed={on} title={name}><span class="truncate">{name}</span>{#if n != null}<span class="shrink-0 opacity-80">{nf.format(n)}</span>{/if}</button>
+    <button class="chip shrink-0 !rounded-l-none !border-l-0 !px-1.5" class:on={off} onclick={() => exclude(key, val)} aria-pressed={off} aria-label="Exclude {name}" title="Hide {name}">−</button>
+  </span>
+{/snippet}
 {#snippet head(t)}<h3 class="mb-2 mt-5 text-[11px] font-semibold uppercase tracking-[.14em] text-ink2">{t}</h3>{/snippet}
 
 <div class="text-sm">
@@ -75,7 +92,7 @@
   {@render head('Genre')}
   <div class="flex flex-wrap gap-1.5">
     {#each (more.genre ? genres : genres.slice(0, 12)) as g (g.id)}
-      <button class="chip" class:on={p.genre.includes(String(g.id)) || p.genre.includes(g.id)} onclick={() => toggle('genre', g.id)}>{g.name}<span class="opacity-80">{nf.format(g.n)}</span></button>
+      {@render chipX('genre', g.id, g.name, g.n)}
     {/each}
   </div>
   {#if genres.length > 12}<button class="link-btn mt-1.5 text-xs text-stamp underline-offset-2 hover:underline" onclick={() => (more.genre = !more.genre)}>{more.genre ? 'Show fewer' : `Show ${genres.length - 12} more`}</button>{/if}
@@ -87,7 +104,7 @@
       <div class="mb-1 text-xs font-medium text-ink2">{g.title}</div>
       <div class="flex flex-wrap gap-1.5">
         {#each (more[g.type] || tagQ ? g.arr : g.arr.slice(0, 8)) as t (t.id)}
-          <button class="chip" class:on={p.tag.includes(t.id)} onclick={() => toggle('tag', t.id)}>{t.name}<span class="opacity-80">{nf.format(t.n)}</span></button>
+          {@render chipX('tag', t.id, t.name, t.n)}
         {/each}
       </div>
       {#if g.arr.length > 8 && !tagQ}<button class="link-btn mt-1 text-xs text-stamp hover:underline" onclick={() => (more[g.type] = !more[g.type])}>{more[g.type] ? 'Show fewer' : `Show ${g.arr.length - 8} more`}</button>{/if}
@@ -98,18 +115,32 @@
     {@render head('Language')}
     <div class="flex flex-wrap gap-1.5">
       {#each facets.languages as l (l.code)}
-        <button class="chip" class:on={p.lang.includes(l.code)} onclick={() => toggle('lang', l.code)}>{l.name}<span class="opacity-80">{nf.format(l.n)}</span></button>
+        {@render chipX('lang', l.code, l.name, l.n)}
       {/each}
     </div>
   {/if}
   {#if facets?.formats?.length}
     {@render head('Format')}
+    {#if p.myFmts?.length}<p class="mb-1.5 text-[11px] text-ink2">{p.fmt.length ? 'Showing your formats.' : 'Showing every format.'} <a class="text-stamp underline" href="/libraries">Change yours</a></p>{/if}
     <div class="flex flex-wrap gap-1.5">
+      {#if p.myFmts?.length}<button class="chip" class:on={!p.fmt.length} onclick={() => { p.fmt = p.fmt.length ? [] : [...p.myFmts]; onchange(); }}>Any format</button>{/if}
       {#each facets.formats as f (f.code)}
         <button class="chip" class:on={p.fmt.includes(f.code)} onclick={() => toggle('fmt', f.code)}>{f.name}<span class="opacity-80">{nf.format(f.n)}</span></button>
       {/each}
     </div>
   {/if}
+
+  {@render head('Length')}
+  <div class="flex flex-wrap gap-1.5">
+    {#each Object.entries(LENGTH_LABELS) as [k, label] (k)}<button class="chip" class:on={p.len.includes(k)} onclick={() => toggle('len', k)}>{label}</button>{/each}
+  </div>
+  {#if facets?.known}<p class="mt-1 text-[11px] text-ink2">Page counts are known for {Math.round(facets.known.pages * 100)}% of books; the rest are left out while this is on.</p>{/if}
+
+  {@render head('Reading level')}
+  <div class="flex flex-wrap gap-1.5">
+    {#each Object.entries(LEVEL_LABELS) as [k, label] (k)}<button class="chip" class:on={p.rl.includes(k)} onclick={() => toggle('rl', k)}>{label}</button>{/each}
+  </div>
+  {#if facets?.known}<p class="mt-1 text-[11px] text-ink2">Levels (ATOS / OverDrive) exist for {Math.round(facets.known.grade * 100)}% of books, mostly children's and teen titles.</p>{/if}
 
   {@render head('Published')}
   <div class="flex items-center gap-2">

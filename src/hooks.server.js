@@ -1,6 +1,6 @@
 import { warmSimilar } from '#lib/server/similar.js';
 import { warmFacets } from '#lib/server/search.js';
-import { request, parseMine, COOKIE } from '#lib/server/db.js';
+import { request, parseMine, parseFormats, COOKIE, FMT_COOKIE } from '#lib/server/db.js';
 
 // Load the similarity index and the facet columns into memory right after start so the first requests aren't cold ones.
 setTimeout(() => { warmSimilar(); warmFacets(); }, 50);
@@ -11,6 +11,6 @@ setInterval(() => { warmFacets(); }, 15000).unref();
 
 /** Each visitor's own libraries live in a cookie; everything below reads them through `request` (see db.js). */
 export function handle({ event, resolve }) {
-  const mine = parseMine(event.cookies.get(COOKIE));
-  return request.run({ mine }, () => resolve(event));
+  const mine = parseMine(event.cookies.get(COOKIE)), fmts = parseFormats(event.cookies.get(FMT_COOKIE));
+  return request.run({ mine, fmts }, () => resolve(event));
 }

@@ -105,6 +105,7 @@ def record(it):
         "publish_date": (it.get("publishDate") or it.get("estimatedReleaseDate") or "")[:10] or None,
         "availability_type": it.get("availabilityType"), "is_available": bool(it.get("isAvailable")),
         "owned_copies": it.get("ownedCopies"), "available_copies": it.get("availableCopies"), "holds_count": it.get("holdsCount"),
+        "wait_days": it.get("estimatedWaitDays"), "levels": [{k: l.get(k) for k in ("id", "value")} for l in it.get("levels") or []],
     }
 
 
@@ -120,7 +121,8 @@ def availability(key, tids, rps=2.0, batch=250, log=print):
             try:
                 r = c.s.get(f"{THUNDER}/libraries/{key}/media/availability", params={"titleIds": ",".join(tids[i:i + batch])}, timeout=60)
                 if r.status_code == 200:
-                    for it in r.json().get("items") or []: out[str(it.get("id"))] = it
+                    for it in (r.json() or {}).get("items") or []:        # the API sometimes answers a batch with `null`
+                        if it and it.get("id"): out[str(it["id"])] = it
                     break
                 log("HTTP", r.status_code, "availability batch", i)
             except (requests.RequestException, ValueError) as e:

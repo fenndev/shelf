@@ -18,7 +18,9 @@ CREATE TABLE IF NOT EXISTS book(
   pub_date TEXT, lang TEXT, isbn TEXT, maturity TEXT, cov TEXT, rid TEXT, tid TEXT, color TEXT,
   pop INTEGER DEFAULT 0, n_libs INTEGER DEFAULT 0, lib_mask INTEGER DEFAULT 0, avail_mask INTEGER DEFAULT 0,
   fmt_mask INTEGER DEFAULT 0, wk TEXT UNIQUE, st TEXT, sa TEXT, has_desc INTEGER DEFAULT 0,
-  author_id INTEGER, series_id INTEGER, series_pos REAL);
+  author_id INTEGER, series_id INTEGER, series_pos REAL,
+  pages INTEGER,                   -- NULL = not looked up yet, 0 = unknown (Open Library page count, see details.py)
+  grade REAL, lexile INTEGER, interest TEXT);   -- reading level: grade NULL = not looked up, -1 = none (ATOS or OverDrive reading level)
 CREATE INDEX IF NOT EXISTS book_st ON book(st);
 CREATE INDEX IF NOT EXISTS book_sa ON book(sa);
 CREATE INDEX IF NOT EXISTS book_pop ON book(pop DESC);
@@ -33,6 +35,7 @@ CREATE TABLE IF NOT EXISTS avail(
   fmts INTEGER DEFAULT 0,           -- format bit mask (table format)
   atype INTEGER DEFAULT 0,          -- 0 metered, 1 always available (simultaneous use)
   owned INTEGER, avail INTEGER, holds INTEGER,
+  wait INTEGER,                     -- OverDrive's estimated wait in days (NULL when it gives none)
   PRIMARY KEY(book_id, lib_id, rid)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS avail_lib ON avail(lib_id, book_id);
 CREATE TABLE IF NOT EXISTS format(id INTEGER PRIMARY KEY, code TEXT UNIQUE, name TEXT);

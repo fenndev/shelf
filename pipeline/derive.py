@@ -46,7 +46,6 @@ def author_ids(conn):
 
 # ---------------------------------------------------------------------------------------------- series
 import unicodedata
-ENRICH_DIR = os.path.join(os.path.dirname(DB), "enrich")
 SERIES_TAIL = re.compile(r"\s+(series|saga|trilogy|novels?|books?|cycle|quartet|quintet|duology|universe|collection|chronicles? series)$")
 
 
@@ -80,19 +79,9 @@ def parse_pos(order, title=""):
 
 
 def load_ss():
-    ss = {}
-    for fn in ("series.jsonl", "enrich.jsonl"):
-        p = os.path.join(ENRICH_DIR, fn)
-        if not os.path.exists(p): continue
-        with open(p) as f:
-            for line in f:
-                if '"ss"' not in line: continue
-                try: d = json.loads(line)
-                except Exception: continue
-                v = d.get("ss")
-                if v: ss[str(d.get("t"))] = v
-                elif fn == "series.jsonl" and str(d.get("t")) not in ss: ss[str(d.get("t"))] = None
-    return ss
+    """title id -> [OverDrive series id, name, reading order], from the archive (filled as titles are fetched)"""
+    from archive import Archive
+    return Archive().series_map()
 
 
 def series(conn, log=print, rebuild=True):

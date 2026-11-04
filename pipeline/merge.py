@@ -60,41 +60,29 @@ def sort_author(a):
 
 
 class EnrichStore:
-    """title_id -> metadata (descriptions kept zlib-compressed in memory)."""
-    def __init__(self, path=ENRICH_PATH):
-        self.path = path; self.d = {}; self.bisac = defaultdict(Counter); self.pos = 0
-        self.refresh()
-
-    def refresh(self):
-        if not os.path.exists(self.path): return
-        with open(self.path) as f:
-            f.seek(self.pos)
-            while True:
-                line = f.readline()
-                if not line: break
-                if not line.endswith("\n"): break
-                self.pos = f.tell()
-                try: e = json.loads(line)
-                except Exception: continue
-                e["d"] = zlib.compress(e["d"].encode()) if e.get("d") else b""
-                for code, desc in e.get("b") or []:
-                    if desc: self.bisac[code][nice_bisac(desc)] += 1
-                self.d[e["t"]] = e
+    """title id -> trimmed metadata, backed by the permanent archive (archive.py). A title is fetched from OverDrive at most once,
+    ever; offline=True (cli.py rebuild) never fetches at all."""
+    def __init__(self, archive=None, offline=False):
+        from archive import Archive
+        self.a = archive or Archive(); self.offline = offline
+        self.known = self.a.known_titles()                     # answered before, found or not
+        self.found = {t for (t,) in self.a.c.execute("SELECT tid FROM title WHERE found=1 UNION SELECT tid FROM slim")}
+        self.bisac = {code: nice_bisac(name) for code, name in self.a.bisac_names().items()}
 
     def ensure(self, tids, progress=None):
-        missing = [t for t in tids if t not in self.d]
-        if missing:
-            enr.enrich_ids(missing, out_path=self.path, progress=progress); self.refresh()
+        missing = list(dict.fromkeys(t for t in tids if t and t not in self.known))
+        if not missing or self.offline: return 0
+        n = enr.enrich_ids(missing, self.a, progress=progress)
+        self.known.update(missing)
+        self.found |= {t for (t,) in self.a.c.execute(f"SELECT tid FROM title WHERE found=1 AND tid IN ({','.join('?' * len(missing))})", missing)} if len(missing) < 900 else self.a.known_titles()
+        self.bisac = {code: nice_bisac(name) for code, name in self.a.bisac_names().items()}
+        return n
 
     def get(self, tid):
-        e = self.d.get(tid)
-        if e is None: return None
-        e = dict(e); e["d"] = zlib.decompress(e["d"]).decode() if e["d"] else ""
-        return e
+        return self.a.slim_title(tid) if tid in self.found else None
 
     def bisac_name(self, code):
-        c = self.bisac.get(code)
-        return c.most_common(1)[0][0] if c else code
+        return self.bisac.get(code, code)
 
 
 MIGRATIONS = [("library", "avail_at", "TEXT"), ("avail", "wait", "INTEGER"), ("book", "pages", "INTEGER"),
@@ -198,7 +186,7 @@ class Merger:
             reps[root] = enr.rep_title_ids({root: members})[root]
         self.store.ensure([v[0] for v in reps.values()],
                           progress=(lambda d, t: progress("enrich", d, t)) if progress else None)
-        missing = [v[1] for v in reps.values() if v[0] not in self.store.d and len(v) > 1]
+        missing = [v[1] for v in reps.values() if v[0] not in self.store.found and len(v) > 1]
         if missing: self.store.ensure(missing)
         # --- write
         c.execute("BEGIN")

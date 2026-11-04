@@ -3,7 +3,7 @@
 edition per work, using OverDrive's public bulk-title endpoint (same unauthenticated 'thunder' API the crawler uses):
     GET https://thunder.api.overdrive.com/v2/media/bulk?titleIds=1,2,3,...   (<=200 ids per request)
 The earlier crawl kept only list fields, so this fills in what the search site needs. Metadata is global per title,
-so each work is fetched ONCE (not once per library). Called by merge.py for new works; appends to data/enrich/enrich.jsonl.
+so each work is fetched ONCE, ever: the raw response goes into the permanent archive (archive.py), including "not found".
 """
 import json, os, time, datetime
 import requests
@@ -53,8 +53,10 @@ def fetch(sess, ids, tries=6):
         except requests.RequestException as e:
             log("net error", type(e).__name__); time.sleep(delay); delay *= 2; continue
         if r.status_code == 200:
-            try: return r.json()
+            try: j = r.json()
             except ValueError: time.sleep(delay); continue
+            return j if isinstance(j, list) else (j or {}).get("items") or []
+        if r.status_code == 404: return []                 # none of these titles exist any more (archived as not found)
         if r.status_code in (401, 403, 429):
             if a >= 2: raise SystemExit(f"blocked: HTTP {r.status_code}")
             log("HTTP", r.status_code, "backoff"); time.sleep(delay * 8); delay *= 2; continue
@@ -73,30 +75,18 @@ def rep_title_ids(groups):
     return out
 
 
-def enrich_ids(tids, rps=2.5, batch=200, out_path=ENRICH_PATH, progress=None):
-    """Fetch+append metadata for the given title ids (skipping ones already stored). Returns count fetched."""
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    done = set()
-    if os.path.exists(out_path):
-        with open(out_path) as f:
-            for line in f:
-                try: done.add(json.loads(line)["t"])
-                except Exception: pass
-    todo = [t for t in tids if t not in done]
+def enrich_ids(tids, archive, rps=2.5, batch=200, progress=None):
+    """Fetch metadata for title ids the archive has never seen and store the raw responses. Returns the number found."""
+    todo = [t for t in dict.fromkeys(tids) if not archive.has_title(t)]
     sess = requests.Session(); sess.headers.update({"User-Agent": UA, "Accept-Encoding": "gzip"})
-    out = open(out_path, "a"); n = 0; last = 0; t0 = time.time()
+    n = 0; last = 0; t0 = time.time()
     for i in range(0, len(todo), batch):
         chunk = todo[i:i + batch]
         w = 1.0 / rps - (time.time() - last)
         if w > 0: time.sleep(w)
         last = time.time()
-        got = fetch(sess, chunk)
-        for x in got:
-            out.write(json.dumps(slim(x), ensure_ascii=False) + "\n"); n += 1
-        out.flush()
+        got = [x for x in (fetch(sess, chunk) or []) if x]
+        archive.put_titles(got, asked=chunk); n += len(got)
         if progress: progress(min(i + batch, len(todo)), len(todo))
-        if (i // batch) % 20 == 0:
-            el = time.time() - t0
-            log(f"enrich {min(i+batch,len(todo))}/{len(todo)}  {n} records  {el:.0f}s")
-    out.close()
+        if (i // batch) % 20 == 0: log(f"enrich {min(i + batch, len(todo))}/{len(todo)}  {n} found  {time.time() - t0:.0f}s")
     return n

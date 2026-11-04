@@ -9,6 +9,10 @@ The API serves at most 200 pages of 100 (later pages repeat page 200), so a quer
 by facet, recursively: maturity level -> language -> BISAC code -> subject (filters combine; facet counts follow the other
 active filters). A slice still over the cap after that is paged once per sort order. BISAC before subject halves the
 overlap: about 10,900 requests for KCLS (258k ebooks), 14,000 for Sno-Isle (329k), 300 for Tacoma (27k).
+
+That is the monthly `full` crawl. Day to day, `added(days)` asks only for titles the library added in the last 7 / 14 / 30 / 90 /
+180 days (the API's addedDate filter): KCLS adds ~1,200 ebooks a month, so about 15 requests. Every raw item is kept in
+`self.raw` for the archive.
 """
 import time
 import requests
@@ -19,20 +23,21 @@ MAX_PAGES = 200                     # the API repeats page 200 for anything deep
 CAP = PER_PAGE * MAX_PAGES
 SPLITS = [("maturityLevel", "maturityLevels"), ("language", "languages"), ("bisacCode", "bisacCodes"), ("subject", "subjects")]
 SORTS = ["title", "author", "releasedate", "newlyadded", "mostpopular"]
+ADDED_WINDOWS = [7, 14, 30, 90, 180]           # the addedDate facet values the API accepts: days-0-N
 
 
 class Crawler:
     def __init__(self, key, rps=2.0, progress=None, log=print):
         self.key, self.gap, self.progress, self.log = key, 1.0 / rps, progress, log
         self.s = requests.Session(); self.s.headers.update({"User-Agent": UA, "Accept-Encoding": "gzip"})
-        self.seen, self.total, self._t, self.failed = {}, 0, 0.0, 0
+        self.seen, self.raw, self.total, self._t, self.failed, self.requests = {}, {}, 0, 0.0, 0, 0
 
     def get(self, params, tries=6):
         delay = 2
         for _ in range(tries):
             wait = self._t + self.gap - time.time()
             if wait > 0: time.sleep(wait)
-            self._t = time.time()
+            self._t = time.time(); self.requests += 1
             try:
                 r = self.s.get(f"{THUNDER}/libraries/{self.key}/media", params={"mediaTypes": "ebook", "perPage": PER_PAGE, **params}, timeout=60)
                 if r.status_code == 200: return r.json()
@@ -56,7 +61,7 @@ class Crawler:
             if not j or not j.get("items"): break
             for it in j["items"]:
                 rec = record(it)
-                if rec: self.seen[rec["reserve_id"]] = rec
+                if rec: self.seen[rec["reserve_id"]] = rec; self.raw[rec["reserve_id"]] = it
             if self.progress: self.progress(len(self.seen), self.total)
             last = min(((j.get("links") or {}).get("last") or {}).get("page") or page, MAX_PAGES)
             if page >= last or len(j["items"]) < PER_PAGE: break
@@ -78,11 +83,23 @@ class Crawler:
         for srt in SORTS: self.pages({**params, "sortBy": srt})
 
     def run(self):
+        """full crawl"""
         first = self.get({"page": 1})
         if not first or not first.get("items"): return []
         self.total = first.get("totalItems") or 0
         self.cover({}, first)
-        self.log(f"{self.key}: {len(self.seen)}/{self.total} ebooks")
+        self.log(f"{self.key}: {len(self.seen)}/{self.total} ebooks ({self.requests} requests)")
+        return list(self.seen.values())
+
+    def added(self, days):
+        """titles added in the last `days` (rounded up to an addedDate window)"""
+        w = next(x for x in ADDED_WINDOWS if x >= days)
+        params = {"addedDate": f"days-0-{w}"}
+        first = self.get({**params, "page": 1})
+        if not first or not first.get("items"): return []
+        self.total = first.get("totalItems") or 0
+        self.cover(params, first)
+        self.log(f"{self.key}: {len(self.seen)}/{self.total} ebooks added in the last {w} days ({self.requests} requests)")
         return list(self.seen.values())
 
 

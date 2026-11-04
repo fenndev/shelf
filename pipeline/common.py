@@ -5,7 +5,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.dirname(HERE)
 DATA = os.path.join(WEB, "data")
 DB_PATH = os.environ.get("EBOOKS_DB", os.path.join(DATA, "books.db"))
-ENRICH_PATH = os.path.join(DATA, "enrich", "enrich.jsonl")
 UA = "Shelf/1.0 (ebook catalog search; polite crawler)"
 THUNDER = "https://thunder.api.overdrive.com/v2"
 

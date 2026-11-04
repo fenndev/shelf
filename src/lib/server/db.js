@@ -12,7 +12,7 @@ export const DB_PATH = process.env.EBOOKS_DB || path.join(ROOT, 'data/index/book
 /** the schema majors this code understands */
 export const SCHEMA_MAJOR = 2;
 
-let _db = null, _target = null, _checked = 0;
+let _db = null, _target = null, _checked = 0, _refused = null;
 const stmts = new Map();
 
 function open(target) {
@@ -21,17 +21,21 @@ function open(target) {
   d.pragma('cache_size = -200000');
   d.pragma('mmap_size = 2147483648');
   d.pragma('query_only = 1');
-  const v = d.prepare("SELECT v FROM meta WHERE k='schema_version'").pluck().get() ?? null;
+  let v = null;
+  try { v = d.prepare("SELECT v FROM meta WHERE k='schema_version'").pluck().get() ?? null; } catch { /* no meta table: a v1 or foreign file */ }
   const major = v == null ? 1 : parseInt(v, 10);
   if (major !== SCHEMA_MAJOR) {
     d.close();
-    throw Object.assign(new Error(`The index at ${target} has schema ${v ?? '1.x'}; this Shelf reads ${SCHEMA_MAJOR}.x. Update Shelf or shelf-crawler.`), { status: 503 });
+    throw Object.assign(new Error(`The search index has schema ${v ?? '1.x'}; this version of Shelf reads ${SCHEMA_MAJOR}.x. Update Shelf or shelf-crawler.`), { status: 503 });
   }
   return d;
 }
 
 function resolveTarget() {
-  if (!fs.existsSync(DB_PATH)) throw Object.assign(new Error(`No index at ${DB_PATH} yet: shelf-crawler publishes it (shelf-crawler export).`), { status: 503 });
+  if (!fs.existsSync(DB_PATH)) {
+    console.error(`[shelf] no index at ${DB_PATH}`);
+    throw Object.assign(new Error('The search index is not published yet: shelf-crawler publishes it (shelf-crawler export).'), { status: 503 });
+  }
   return fs.realpathSync(DB_PATH);
 }
 
@@ -42,7 +46,15 @@ export function db() {
   _checked = now;
   const target = resolveTarget();
   if (_db && target === _target) return _db;
-  const fresh = open(target);
+  let fresh;
+  try { fresh = open(target); }
+  catch (e) {
+    if (!_db) throw e;
+    // a generation this version cannot read: keep serving the one already open (contract section 2), say so once
+    if (_refused !== target) { _refused = target; console.error(`[shelf] ${target}: ${e.message} Still serving the previous index.`); }
+    return _db;
+  }
+  _refused = null;
   const old = _db;
   _db = fresh; _target = target; stmts.clear(); cache.clear(); ver = null;
   if (old) setTimeout(() => { try { old.close(); } catch {} }, 60000).unref();   // let requests in flight finish

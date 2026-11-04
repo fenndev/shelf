@@ -64,4 +64,4 @@ After changes: `npm run build`, restart, `npm test`. Keep README.md and this fil
 ## Delegated tasks (Codex and other agents)
 Small, well-specified tasks for this repository are queued in shelf-crawler's `handoff/tasks/` (one queue for both
 repositories). Read shelf-crawler's `handoff/PROTOCOL.md` first: claim, work on the task's own branch, stay inside its
-*Touch* list, run its *Acceptance* commands, write the report in `handoff/results/`.
+*Touch* list, run its *Acceptance* commands, and open one pull request per task (draft while working); the owner merges.

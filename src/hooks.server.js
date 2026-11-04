@@ -7,8 +7,10 @@ export async function handle({ event, resolve }) {
   return requestStore.run({ mine }, () => resolve(event));
 }
 
-export function handleError({ error }) {
-  if (error?.status === 503) return { message: error.message };   // no index yet, or one this version cannot read
+export function handleError({ kind, error }) {
+  // SvelteKit 3 calls this for every error: an error() thrown on purpose (kind "app", e.g. 503 no index yet, or one this
+  // version cannot read) keeps its status and message; only unexpected ones are logged and hidden.
+  if (kind && kind !== 'unknown') return;
   console.error(error);
   return { message: 'Something went wrong.' };
 }

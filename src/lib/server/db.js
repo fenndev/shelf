@@ -90,5 +90,10 @@ export function memo(key, fn) {
 }
 
 export const ID_LIST = 'SELECT value FROM json_each(?)';
+/** does the open index's `work` table have this column? (minor versions add columns; older indexes lack them) */
+export function hasColumn(table, col) {
+  fresh();
+  return memo('col:' + table + '.' + col, () => q(`PRAGMA table_info(${table})`).all().some((c) => c.name === col));
+}
 export function totalBooks() { fresh(); return memo('nbooks', () => q('SELECT count(*) c FROM work').get().c); }
 export function meta() { fresh(); return memo('meta', () => Object.fromEntries(q('SELECT k, v FROM meta').all().map((r) => [r.k, r.v]))); }

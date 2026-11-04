@@ -63,7 +63,7 @@
   });
   $effect(() => { if (drawer) document.body.style.overflow = 'hidden'; return () => (document.body.style.overflow = ''); });
 
-  const SORTS = [['', 'Best match / popular'], ['popular', 'Most popular'], ['newest', 'Newest'], ['oldest', 'Oldest'], ['title', 'Title A–Z'], ['author', 'Author A–Z'], ['libraries', 'In most libraries']];
+  const SORTS = [['', 'Best match / popular'], ['popular', 'Most popular'], ['newest', 'Newest'], ['oldest', 'Oldest'], ['title', 'Title A–Z'], ['author', 'Author A–Z'], ['libraries', 'In most libraries'], ['rated', 'Highest rated']];
   const viaNote = $derived({ fuzzy: 'Fuzzy match', 'fts+fuzzy': 'Fuzzy match', isbn: 'ISBN lookup', description: 'Matched in descriptions' }[res.via]);
   const nFilters = $derived(p.genre.length + p.tag.length + p.lang.length + p.fmt.length + (p.avail ? 1 : 0) + (p.author ? 1 : 0) + (p.y1 ? 1 : 0) + (p.y2 ? 1 : 0));
   const scopeLabel = $derived(scopeText(res.filters));

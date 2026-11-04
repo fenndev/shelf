@@ -1,6 +1,6 @@
 import { q, fresh, memo } from './db.js';
 import { libbyUrl, overdriveUrl } from './util.js';
-import { langName, cards } from './search.js';
+import { langName } from './search.js';
 import { crawler } from './crawler.js';
 import { mineSlugs, libBySlug, libById, ancestry, indexedLibraries } from './libraries.js';
 import zlib from 'node:zlib';
@@ -111,5 +111,3 @@ export async function queueAction(slug, action) {
   if (r.status !== 202) throw failure(r);
   return r.body;
 }
-
-export { cards };

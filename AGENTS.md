@@ -60,3 +60,8 @@ Out of scope: the "Tinder for Books" swipe mode. Hoopla (no ebook catalogue acce
 
 ## Conventions
 After changes: `npm run build`, restart, `npm test`. Keep README.md and this file in sync.
+
+## Delegated tasks (Codex and other agents)
+Small, well-specified tasks for this repository are queued in shelf-crawler's `handoff/tasks/` (one queue for both
+repositories). Read shelf-crawler's `handoff/PROTOCOL.md` first: claim, work on the task's own branch, stay inside its
+*Touch* list, run its *Acceptance* commands, write the report in `handoff/results/`.

@@ -1,0 +1,33 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: shelf
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: shelf
+      - uses: actions/checkout@v4
+        with:
+          repository: fenndev/shelf-crawler
+          ref: ccr-d9deff21-9tgu9m
+          path: shelf-crawler
+          # shelf-crawler is private: a fine-grained token with read access to its contents (repository secret)
+          token: ${{ secrets.CRAWLER_READ_TOKEN }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: shelf/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npm run check
+      - run: npm run unit

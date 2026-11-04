@@ -676,5 +676,5 @@ export { COLS_FN as COLS, filterSql };
 
 /** build the in-memory facet columns and the default-scope facets right after start-up so the first library-filter request is fast */
 export function warmFacets() {
-  try { fresh(); getCSR(); search(new URLSearchParams()); } catch (e) { console.error('warmFacets', e.message); }
+  try { fresh(); getCSR(); search(new URLSearchParams()); } catch (e) { console.error('warmFacets', e.body?.message ?? e.message); }
 }

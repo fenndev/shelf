@@ -2,7 +2,9 @@
 FROM node:22-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --no-audit --no-fund
+# --ignore-scripts: better-sqlite3 ships prebuilt binaries for linux-x64/arm64, but its binding.gyp makes npm run node-gyp,
+# which needs Python and a compiler that node:22-slim lacks. Nothing else in the tree has an install script.
+RUN npm ci --no-audit --no-fund --ignore-scripts
 COPY . .
 RUN npm run build && npm prune --omit=dev --no-audit --no-fund
 

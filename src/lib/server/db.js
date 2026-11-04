@@ -6,6 +6,7 @@
 import Database from 'better-sqlite3';
 import path from 'node:path';
 import fs from 'node:fs';
+import { error } from '@sveltejs/kit';
 
 export const ROOT = process.cwd();
 export const DB_PATH = process.env.EBOOKS_DB || path.join(ROOT, 'data/index/books.db');
@@ -26,7 +27,8 @@ function open(target) {
   const major = v == null ? 1 : parseInt(v, 10);
   if (major !== SCHEMA_MAJOR) {
     d.close();
-    throw Object.assign(new Error(`The search index has schema ${v ?? '1.x'}; this version of Shelf reads ${SCHEMA_MAJOR}.x. Update Shelf or shelf-crawler.`), { status: 503 });
+    // an HttpError, so the page answers 503 (a plain Error with .status would still be a 500)
+    error(503, `The search index has schema ${v ?? '1.x'}; this version of Shelf reads ${SCHEMA_MAJOR}.x. Update Shelf or shelf-crawler.`);
   }
   return d;
 }
@@ -34,7 +36,7 @@ function open(target) {
 function resolveTarget() {
   if (!fs.existsSync(DB_PATH)) {
     console.error(`[shelf] no index at ${DB_PATH}`);
-    throw Object.assign(new Error('The search index is not published yet: shelf-crawler publishes it (shelf-crawler export).'), { status: 503 });
+    error(503, 'The search index is not published yet: shelf-crawler publishes it (shelf-crawler export).');
   }
   return fs.realpathSync(DB_PATH);
 }
@@ -51,7 +53,7 @@ export function db() {
   catch (e) {
     if (!_db) throw e;
     // a generation this version cannot read: keep serving the one already open (contract section 2), say so once
-    if (_refused !== target) { _refused = target; console.error(`[shelf] ${target}: ${e.message} Still serving the previous index.`); }
+    if (_refused !== target) { _refused = target; console.error(`[shelf] ${target}: ${e.body?.message ?? e.message} Still serving the previous index.`); }
     return _db;
   }
   _refused = null;

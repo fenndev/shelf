@@ -55,6 +55,3 @@ export function similarBooks(id, filt, limit, deps) {
   const r = memo(`sim:${id}:${limit}:${JSON.stringify(filt)}:${mineSlugs().join(',')}`, () => computeSimilar(id, filt, limit, deps));
   return r && { ...r, ms: performance.now() - t0 };
 }
-
-export function warmSimilar() {}
-export const similarInfo = () => null;

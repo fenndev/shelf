@@ -650,9 +650,6 @@ export function similar(id, sp, limit = 30) {
   return similarBooks(id, parseFilters(sp || new URLSearchParams()), limit, { COLS, cards, filterSql });
 }
 
-import zlib from 'node:zlib';
-function require_inflate(buf) { try { return zlib.inflateSync(buf).toString('utf8'); } catch { return ''; } }
-export { require_inflate as inflate };
 
 export function cardsByIds(ids) {
   fresh();

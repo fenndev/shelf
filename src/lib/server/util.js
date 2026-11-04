@@ -41,10 +41,6 @@ export function isbnDigits(raw) {
 export const isbn13Ok = (s) => /^\d{13}$/.test(s) && [...s].reduce((a, c, i) => a + +c * (i % 2 ? 3 : 1), 0) % 10 === 0;
 export const isbn10Ok = (s) => /^\d{9}[\dX]$/.test(s) && [...s].reduce((a, c, i) => a + (c === 'X' ? 10 : +c) * (10 - i), 0) % 11 === 0;
 export const isbn13Check = (first12) => String((10 - ([...first12].reduce((a, c, i) => a + +c * (i % 2 ? 3 : 1), 0) % 10)) % 10);
-export function looksLikeIsbn(raw) {
-  const s = String(raw || '').replace(/^isbn(-1[03])?\s*:?\s*/i, '').replace(/[\s-]/g, '');
-  return /^(97[89]\d{10}|\d{9}[\dXx])$/.test(s) ? s : null;
-}
 
 export const libbyUrl = (key, tid) => `https://libbyapp.com/library/${key}/everything/page-1/${tid}`;
 export const overdriveUrl = (site, tid) => `https://${site}.overdrive.com/media/${tid}`;

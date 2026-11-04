@@ -2,7 +2,7 @@
 
 Shelf is a fast ebook search site over pre-crawled Libby/OverDrive library catalogs (target set: Washington's OverDrive libraries, `pipeline/libraries.py`). Each visitor picks the libraries they have a card for (cookie, no accounts); books link to Libby to borrow or place a hold. It offers fuzzy/ISBN/author search, filters, facets, "similar to", "Find more like it" (`/like`), author pages (`/author/:id`), series (`/series`, `/series/:id`), and covers. Data comes from OverDrive's public "thunder" API.
 
-Detailed reference: `README.md` (features, your-libraries cookie, covers, CLI). Progress log: `data/PROGRESS.md`. QA reports: `docs/qa/` (round 4 = latest sign-off at a40a8fa).
+Crawler roadmap: `docs/go-crawler-design.md` (separate Go service). Detailed reference: `README.md` (features, your-libraries cookie, covers, CLI). Progress log: `data/PROGRESS.md`. QA reports: `docs/qa/` (round 4 = latest sign-off at a40a8fa).
 
 ## Stack
 - SvelteKit 3 / Svelte 5, `@sveltejs/adapter-node`, Tailwind v4. Imports use `#lib/...` (the `imports` map in package.json), not `$lib`.

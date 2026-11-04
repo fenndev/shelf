@@ -33,15 +33,15 @@
     {#each SORTS as [v, l] (v)}<a class="chip {r.sort === v ? 'on' : ''}" href={href({ sort: v === 'popular' ? null : v, page: null })} data-sveltekit-noscroll>{l}</a>{/each}
   </div>
   {#if r.scope !== 'all'}
-    <a class="chip ml-auto" href={href({ libs: 'all', page: null })}>Show all indexed libraries{#if hidden > 0} (+{nf.format(hidden)}){/if}</a>
-  {:else if data.libs.some((l) => l.held)}
-    <a class="chip ml-auto" href={href({ libs: null, page: null })}>Only at your library</a>
+    <a class="chip ml-auto" href={href({ libs: 'all', page: null })}>Show all libraries{#if hidden > 0} (+{nf.format(hidden)}){/if}</a>
+  {:else if data.mine.length}
+    <a class="chip ml-auto" href={href({ libs: null, page: null })}>Only at my libraries</a>
   {/if}
 </div>
 
 <h2 class="sr-only">Books by {r.author.name}</h2>
 <div class="grid grid-cols-2 gap-x-2 gap-y-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
-  {#each r.items as b, i (b.id)}<BookCard book={b} libs={data.libs} eager={i < 6} />{/each}
+  {#each r.items as b, i (b.id)}<BookCard book={b} eager={i < 6} />{/each}
 </div>
 {#if !r.items.length}
   <p class="mt-10 text-center text-ink2">No books by {r.author.name} {scope}.{#if r.scope !== 'all'} <a class="text-stamp underline" href={href({ libs: 'all' })}>Search all libraries</a>{/if}</p>

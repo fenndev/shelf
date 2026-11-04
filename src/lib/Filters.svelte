@@ -1,16 +1,16 @@
 <script>
   import { nf, shortName } from './client.js';
-  let { p = $bindable(), facets, sel, onchange, libs } = $props();
+  let { p = $bindable(), facets, sel, onchange, mine = [] } = $props();
   let more = $state({ genre: false, bisac: false, series: false, publisher: false, audience: false });
   let tagQ = $state('');
 
-  const heldAny = $derived(libs.some((l) => l.held));
-  const scopeKey = $derived(p.libs === 'cards' ? 'cards' : p.libs === 'all' ? 'all' : 'custom');
-  const chosen = $derived(new Set((p.libs && p.libs !== 'all' && p.libs !== 'cards' ? p.libs : '').split(',').filter(Boolean)));
+  const hasMine = $derived(mine.length > 0);
+  const scopeKey = $derived(p.libs === 'mine' || p.libs === 'cards' || (!p.libs && hasMine) ? 'mine' : p.libs === 'all' || !p.libs ? 'all' : 'custom');
+  const chosen = $derived(new Set((scopeKey === 'custom' ? p.libs : '').split(',').filter(Boolean)));
 
   function setScope(s) { p.libs = s; onchange(); }
   function toggleLib(slug) {
-    const cur = p.libs === 'cards' ? libs.filter((l) => l.held).map((l) => l.slug) : p.libs === 'all' || !p.libs ? [] : p.libs.split(',');
+    const cur = scopeKey === 'mine' ? mine.map((l) => l.slug) : scopeKey === 'all' ? [] : p.libs.split(',');
     const i = cur.indexOf(slug); if (i >= 0) cur.splice(i, 1); else cur.push(slug);
     p.libs = cur.length ? cur.join(',') : 'all'; onchange();
   }
@@ -19,7 +19,7 @@
     if (i >= 0) a.splice(i, 1); else a.push(val);
     p[key] = a; onchange();
   }
-  const isLibOn = (l) => (scopeKey === 'cards' ? l.held : scopeKey === 'custom' ? chosen.has(l.slug) : true);
+  const isLibOn = (l) => (scopeKey === 'mine' ? l.mine : scopeKey === 'custom' ? chosen.has(l.slug) : false);
 
   const genres = $derived.by(() => {
     const g = facets?.genres || [];
@@ -47,21 +47,21 @@
   <h2 class="sr-only">Filters</h2>
   <h3 class="mb-2 text-[11px] font-semibold uppercase tracking-[.14em] text-ink2">Libraries</h3>
   <div class="mb-2 flex flex-wrap gap-1.5">
-    {#if heldAny}<button class="chip" class:on={scopeKey === 'cards'} onclick={() => setScope('cards')}>At your library</button>{/if}
-    <button class="chip" class:on={scopeKey === 'all'} onclick={() => setScope('all')}>All</button>
+    {#if hasMine}<button class="chip" class:on={scopeKey === 'mine'} onclick={() => setScope('mine')}>My libraries</button>{/if}
+    <button class="chip" class:on={scopeKey === 'all'} onclick={() => setScope('all')}>All libraries</button>
   </div>
   <ul class="space-y-0.5">
-    {#each facets?.libraries || libs.map((l) => ({ ...l, n: l.n })) as l (l.id ?? l.slug)}
+    {#each facets?.libraries || mine.map((l) => ({ ...l, n: null })) as l (l.slug)}
       <li>
         <label class="flex cursor-pointer items-center gap-2 rounded px-1 py-1 hover:bg-card">
           <input type="checkbox" class="accent-[var(--stamp)]" checked={isLibOn(l)} onchange={() => toggleLib(l.slug)} />
           <span class="min-w-0 flex-1 truncate" title={l.name}>{l.name.replace(/\(.*?\)/, '').trim()}</span>
-          {#if l.held}<span class="stamp !px-1 !py-0 !text-[9px]">mine</span>{/if}
-          <span class="tabular-nums text-xs text-ink2">{nf.format(l.n)}</span>
+          {#if l.n != null}<span class="tabular-nums text-xs text-ink2">{nf.format(l.n)}</span>{/if}
         </label>
       </li>
     {/each}
   </ul>
+  <a href="/libraries" class="mt-1 inline-block px-1 py-1 text-xs font-medium text-stamp hover:underline" data-testid="choose-libraries">{hasMine ? 'Change my libraries' : 'Choose your libraries'} →</a>
   <label class="mt-2 flex cursor-pointer items-center gap-2 rounded px-1 py-1 hover:bg-card">
     <input type="checkbox" class="accent-[var(--stamp)]" bind:checked={p.avail} onchange={onchange} />
     <span>Available to borrow now</span>

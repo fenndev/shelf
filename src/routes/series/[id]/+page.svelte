@@ -26,9 +26,9 @@
       {#each r.langs.slice(0, 5) as l (l.code)}<a class="chip {r.lang === l.code ? 'on' : ''}" href={href({ lang: l.code })}>{langLabel(l.code)}</a>{/each}
     {/if}
     {#if r.scope !== 'all'}
-      <a class="chip ml-auto" href={href({ libs: 'all' })}>Show all indexed libraries{#if hidden > 0} (+{nf.format(hidden)}){/if}</a>
-    {:else if data.libs.some((l) => l.held)}
-      <a class="chip ml-auto" href={href({ libs: null })}>Only at your library</a>
+      <a class="chip ml-auto" href={href({ libs: 'all' })}>Show all libraries{#if hidden > 0} (+{nf.format(hidden)}){/if}</a>
+    {:else if data.mine.length}
+      <a class="chip ml-auto" href={href({ libs: null })}>Only at my libraries</a>
     {/if}
   </div>
 </header>
@@ -38,7 +38,7 @@
   {#each r.items as b, i (b.id)}
     <li class="relative">
       {#if b.seriesPos != null}<span class="absolute left-1 top-1 z-20 rounded bg-ink px-1.5 py-0.5 text-[11px] font-bold tabular-nums text-paper shadow" title="Reading order">#{num(b.seriesPos)}</span>{/if}
-      <BookCard book={b} libs={data.libs} eager={i < 6} />
+      <BookCard book={b} eager={i < 6} />
     </li>
   {/each}
 </ol>

@@ -1,17 +1,9 @@
 <script>
   import Cover from './Cover.svelte';
   import { shortName, favs, seriesLabel, langLabel } from './client.js';
-  let { book, libs, scope = [], eager = false, why = null, onfav = null } = $props();
-  const byId = $derived(new Map(libs.map((l) => [l.id, l])));
-  const chips = $derived.by(() => {
-    const out = [];
-    for (const id of book.libs) {
-      const l = byId.get(id); if (!l) continue;
-      out.push({ l, avail: book.av.includes(id) });
-    }
-    out.sort((a, b) => Number(b.l.held) - Number(a.l.held) || Number(b.avail) - Number(a.avail));
-    return out;
-  });
+  let { book, eager = false, why = null, onfav = null } = $props();
+  // chips: the visitor's libraries (or the selected ones) that can lend this book, from the server
+  const chips = $derived(book.chips || []);
   let fav = $state(false);
   $effect(() => { fav = favs.get().includes(book.id); });
   function toggle(e) {
@@ -38,14 +30,14 @@
     <div class="mt-1.5 flex flex-wrap items-center gap-1">
       {#if book.lang && book.lang !== 'en'}<span class="rounded bg-rule px-1.5 py-px text-[10px] font-semibold leading-4 text-ink" title="Language: {langLabel(book.lang)}">{langLabel(book.lang)}</span>{/if}
       {#if book.alsoLangs?.length}<span class="rounded bg-rule px-1.5 py-px text-[10px] font-semibold leading-4 text-ink" title="Also in {book.alsoLangs.map(langLabel).join(', ')}">+{book.alsoLangs.length} {book.alsoLangs.length === 1 ? 'language' : 'languages'}</span>{/if}
-      {#each chips.slice(0, 4) as c (c.l.id)}
-        <span title="{c.l.name}: {c.avail ? 'available now' : 'waitlist'}"
-          class="inline-flex items-center gap-1 rounded border px-1.5 py-px text-[10px] font-medium leading-4 {c.l.held ? 'border-ok/40 bg-ok/10' : 'border-rule'} {c.avail ? 'text-ok' : 'text-ink2'}">
-          <span class="h-1.5 w-1.5 rounded-full {c.avail ? 'bg-ok' : 'bg-star'}"></span>{shortName(c.l.name)}
+      {#each chips.slice(0, 4) as c (c.slug)}
+        <span title="{c.name}: {c.avail ? 'available now' : 'waitlist'}"
+          class="inline-flex items-center gap-1 rounded border px-1.5 py-px text-[10px] font-medium leading-4 {c.mine ? 'border-ok/40 bg-ok/10' : 'border-rule'} {c.avail ? 'text-ok' : 'text-ink2'}">
+          <span class="h-1.5 w-1.5 rounded-full {c.avail ? 'bg-ok' : 'bg-star'}"></span>{shortName(c.name)}
         </span>
       {/each}
       {#if chips.length > 4}<span class="text-[10px] text-ink2">+{chips.length - 4}</span>{/if}
-      {#if !chips.length}<span class="text-[10px] text-ink2">not at any indexed library</span>{/if}
+      {#if !chips.length}<span class="text-[10px] text-ink2">{book.nLibs ? `at ${book.nLibs} ${book.nLibs === 1 ? 'library' : 'libraries'}` : 'not at any indexed library'}</span>{:else if book.nLibs > chips.length && !chips.some((c) => c.mine)}<span class="text-[10px] text-ink2">of {book.nLibs}</span>{/if}
     </div>
   </div>
 </div>

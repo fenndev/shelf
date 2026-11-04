@@ -21,3 +21,6 @@ data/books.db*
 secrets*
 .venv/
 data/*.pid
+data/index/
+data/archive.db*
+data/covers/

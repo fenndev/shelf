@@ -1,0 +1,52 @@
+# Shelf + shelf-crawler, sharing ./data. Clone both repositories next to each other (~/shelf, ~/shelf-crawler) and keep this
+# file in e.g. ~/docker/shelf/ (the build paths below are relative to it). Put the tokens in ./.env (see .env.example).
+services:
+  shelf:
+    build: ../../shelf
+    image: shelf:local
+    container_name: shelf
+    restart: unless-stopped
+    user: "${UID:-1000}:${GID:-1000}"          # the owner of ./data
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      - ORIGIN=https://shelf.fenndev.space      # the public URL (cookies, absolute URLs)
+      - EBOOKS_DB=/app/data/index/books.db       # published by the crawler
+      - SHELF_CRAWLER_URL=http://shelf-crawler:8080
+      - CRAWLER_TOKEN=${CRAWLER_TOKEN}           # lets /libraries admin actions reach the crawler
+      - ADMIN_TOKEN=${ADMIN_TOKEN}               # unlocks those actions in the browser
+      - TZ=America/Los_Angeles
+    volumes:
+      - ./data:/app/data
+    networks:
+      - caddy_proxy
+      - shelf
+    depends_on:
+      - shelf-crawler
+
+  shelf-crawler:
+    build: ../../shelf-crawler
+    image: shelf-crawler:local
+    container_name: shelf-crawler
+    restart: unless-stopped
+    user: "${UID:-1000}:${GID:-1000}"
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      - SEED_KEYS=tacoma,everett,anytime         # always indexed
+      - CRAWL_STATES=                            # also index every library in these states: WA,OR or all ("" = none)
+      - CRAWL_KINDS=public,consortium            # add academic,school,special to include those
+      - DAILY_REQUESTS=100000                    # upstream request budget per day (10% kept for visitors' live lookups)
+      - CRAWL_RPS=2                              # politeness: requests per second to OverDrive
+      - RUN_AT=03:30                             # daily schedule (container local time)
+      - CRAWLER_TOKEN=${CRAWLER_TOKEN}
+      - TZ=America/Los_Angeles
+    volumes:
+      - ./data:/data
+    networks:
+      - shelf                                    # not on the proxy network: only the site talks to it
+
+networks:
+  caddy_proxy:
+    external: true
+  shelf: {}

@@ -40,7 +40,7 @@
     </div>
     <h2 class="sr-only">Similar books</h2>
     <div class="grid grid-cols-2 gap-x-2 gap-y-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
-      {#each data.res.items as b, i (b.id)}<BookCard book={b} libs={data.libs} why={b.why} eager={i < 6} />{/each}
+      {#each data.res.items as b, i (b.id)}<BookCard book={b} why={b.why} eager={i < 6} />{/each}
     </div>
     {#if !data.res.items.length}<p class="mt-8 text-center text-ink2">Nothing similar found {scope}.</p>{/if}
   </section>

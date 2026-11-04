@@ -1,5 +1,5 @@
 import { q, fresh, memo, libraries } from './db.js';
-import { libbyUrl, overdriveUrl } from './util.js';
+import { libbyUrl, overdriveUrl, coverPath } from './util.js';
 import { langName, inflate } from './search.js';
 
 const THUNDER = 'https://thunder.api.overdrive.com/v2';
@@ -27,7 +27,7 @@ export function bookDetail(id) {
   }).sort((x, y) => Number(y.held) - Number(x.held) || (y.available > 0) - (x.available > 0) || x.libName.localeCompare(y.libName));
   return {
     id: b.id, title: b.title, subtitle: b.subtitle, series: b.series, seriesId: b.series_id || null, seriesPos: b.series_pos ?? null, publisher: b.publisher, pubDate: b.pub_date,
-    lang: b.lang, langName: langName(b.lang), isbn: b.isbn, cover: `/covers/${b.id}.webp`, coverSmall: `/covers/${b.id}-s.webp`,
+    lang: b.lang, langName: langName(b.lang), isbn: b.isbn, cover: coverPath(b.id, b.rid, false), coverSmall: coverPath(b.id, b.rid),
     color: b.color ? '#' + b.color : null, maturity: b.maturity,
     pages: b.pages || null, grade: b.grade >= 0 ? b.grade : null, lexile: b.lexile ?? null, interest: b.interest || null,
     description: t ? inflate(t.description) : '',

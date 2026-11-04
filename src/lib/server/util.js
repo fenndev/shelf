@@ -54,6 +54,8 @@ export function coverUrl(cov, rid, size = 150) {
   const dir = nested ? (h => `${h.slice(0, 3)}/${h.slice(3, 6)}/${h.slice(6, 8)}/`)(id.replace(/-/g, '')) : '';
   return `https://img${1 + (rid.charCodeAt(0) % 3)}.od-cdn.com/ImageType-${size}/${bucket}/${dir}{${id}}IMG${size}.JPG`;
 }
+/** app cover URL; `?v=` changes when the book id is reused for another book after a rebuild (the files are keyed by reserve id) */
+export const coverPath = (id, rid, small = true) => `/covers/${id}${small ? '-s' : ''}.webp${rid ? '?v=' + rid.slice(0, 8).toLowerCase() : ''}`;
 export const libbyUrl = (key, tid) => `https://libbyapp.com/library/${key}/everything/page-1/${tid}`;
 export const overdriveUrl = (site, tid) => `https://${site}.overdrive.com/media/${tid}`;
 

@@ -26,8 +26,10 @@ The web app only reads the DB. All crawling is done with `pipeline/cli.py` (alia
 ```bash
 python3 pipeline/cli.py seed --dry-run   # verify every key in pipeline/libraries.py against the live API
 python3 pipeline/cli.py seed             # add + crawl every listed library not indexed yet (creates data/books.db if missing)
-python3 pipeline/cli.py availability --all   # copies / holds for known titles via the bulk API. Cron nightly (Tacoma 27k titles: ~1 min)
-python3 pipeline/cli.py refresh --all    # full re-crawl: new + withdrawn titles and availability. Cron weekly (see costs below)
+python3 pipeline/cli.py update --all       # only titles added since the last crawl (addedDate filter): ~2 requests for Tacoma. Cron daily
+python3 pipeline/cli.py availability --all   # copies / holds for known titles via the bulk API (Tacoma 27k titles: ~1 min). Cron daily
+python3 pipeline/cli.py refresh --all    # full re-crawl: also finds withdrawn titles. Cron monthly (see costs below)
+python3 pipeline/cli.py rebuild          # regenerate books.db from data/archive.db with no network at all (~1 min for 44k listings)
 python3 pipeline/cli.py add "Multnomah County Library"   # or: add --key multcolib
 python3 pipeline/cli.py details          # reading levels (OverDrive) + page counts (Open Library, 1 req/s) for books not looked up yet
 python3 pipeline/cli.py refresh kcls | remove kcls | list | find "sno isle" | directory
@@ -39,7 +41,7 @@ each item carries that library's copies / available / holds, so the crawl is als
 200 pages of 100 (deeper pages repeat page 200), so bigger queries are split recursively by maturity level, language, BISAC code and
 subject. Estimated requests per full crawl (from walking the split tree): Tacoma (27k ebooks) ~300, KCLS (258k) ~11k, Sno-Isle (329k)
 ~14k; SPL (194k) and Pierce County (146k) were measured with an older split order at ~15k / ~9k and should be about half that now.
-That is hours at 2 req/s, hence weekly. `availability` uses
+That is hours at 2 req/s, hence monthly; `update` covers the days in between. `availability` uses
 `/media/availability?titleIds=` (250 ids per request), so even KCLS takes ~1,000 requests.
 New works get metadata from `/v2/media/bulk` (`enrich.py`), then are merged (`merge.py`: reserve id -> ISBN-13 -> normalised title+author;
 Everett's 16,401 ebooks matched 6,517 works already indexed from Tacoma), authors/series linked (`derive.py`) and embedded (`similar.py`;
@@ -90,19 +92,35 @@ The bitmask design holds at most 52 libraries.
 * The web server itself calls out for covers (OverDrive CDN, Open Library) and live availability. Node's built-in `fetch` ignores
   `HTTPS_PROXY`; if the server must go through a proxy, start it with `NODE_USE_ENV_PROXY=1` (Node 22.21+).
 
+## The archive: everything fetched is kept
+
+`data/archive.db` (`pipeline/archive.py`; `SHELF_ARCHIVE` to move it) is only ever added to, and nothing in it is requested again:
+raw `/media/bulk` metadata per title (including "not found"), every raw catalogue listing per library with first-seen / last-seen
+and a `gone` date once a complete full crawl no longer finds it, availability history (a row whenever copies / holds / wait change),
+every Open Library answer per ISBN (including misses, plus first-published year, ratings and subjects), every crawl with its request count.
+`books.db` is an index built from it: `cli.py rebuild` regenerates it offline (checked on Tacoma + Everett: identical counts for books,
+availability, ISBNs, page counts, descriptions and covers; same tests pass). The old `data/enrich/enrich.jsonl` and page counts already
+in `books.db` are imported on first use, so upgrading re-fetches nothing. After upgrading, one full crawl per library (`refresh`)
+fills the listings that `rebuild` needs; until then `rebuild` skips those libraries. Back up `data/archive.db` and `data/covers/orig/`.
+
 ## Covers
 
-* Resolution chain, run **once per book** and persisted in table `cover` (`book_id, src 'od'|'ol'|'none', url, checked, retry_after`): OverDrive CDN URL from the crawl -> Open Library by ISBN (serial, 1.5 s gap, 60 s pause on 429/5xx) -> none (retry after 14 days). Google Books was tried and rate-limits (HTTP 429) immediately, so it is not used.
-* The app serves `/covers/:id-s.webp` (200 px thumbnail) and `/covers/:id.webp` (400 px detail). First request fetches + resizes with sharp and stores a WebP under `data/covers/` (override `COVER_DIR`); later requests are a file read with `Cache-Control: public, max-age=31536000, immutable` and an ETag (304 on revalidation). Nothing is pre-downloaded.
-* The cache is capped by `COVER_CACHE_MB` (default 1536) with LRU eviction by access time (trims to 90%). It is just a cache: deleting `data/covers/` is always safe.
-* Books with no cover return 404 and every cover surface (cards, series index, detail, saved, similar) swaps in the same generated SVG (title/author on a coloured card, text colour chosen for WCAG AA contrast) via the shared `Cover.svelte`; nothing is stored for those.
+* Resolution chain, run **once per cover, ever**: OverDrive CDN URL from the crawl -> Open Library by ISBN (serial, 1.5 s gap, 60 s pause
+  on 429/5xx) -> none (re-checked after `COVER_NEG_DAYS`, default 365). Google Books rate-limits (HTTP 429) immediately, so it is not used.
+* Files are keyed by the cover's OverDrive reserve id (else the ISBN), not the book id, so they survive `rebuild`: the downloaded
+  image is kept in `data/covers/orig/` forever; `/covers/:id-s.webp` (200 px) and `/covers/:id.webp` (400 px) are rendered from it
+  with sharp. URLs carry `?v=<reserve id>` so a book id reused after a rebuild never shows a browser-cached cover of another book.
+  Responses: `Cache-Control: public, max-age=31536000, immutable` + ETag.
+* `COVER_CACHE_MB` (default 0 = no limit) caps only the renders, LRU by access time; they are re-rendered from the originals without
+  any request. A cache from before this change (id-named files) is moved to the new names on first use, with no downloads.
+* Books with no cover return 404 and every cover surface swaps in the same generated SVG (title/author, WCAG AA text colour) via the shared `Cover.svelte`.
 * Deploy note: the server needs a writable `data/covers` volume and outbound HTTPS to the OverDrive CDN and openlibrary.org.
 
 ## Deploying
 
 One image runs the site and keeps the index fresh (`Dockerfile`, `docker/entrypoint.sh`). Mount a volume at `/app/data`.
 On first start it crawls the first library in `SEED_KEYS` before serving (Tacoma: ~5 min), adds the others in the background
-(the site picks them up live), then runs `availability --all` nightly and `refresh --all` on Sundays (log: `data/maintenance.log`).
+(the site picks them up live), then runs `update --all` + `availability --all` daily and `refresh --all` on the 1st of the month (log: `data/maintenance.log`).
 
 ```bash
 docker build -t shelf .

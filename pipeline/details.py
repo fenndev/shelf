@@ -86,8 +86,27 @@ def pages(conn, a, offline=False, log=print, per=40, gap=1.0):
     return len(rows)
 
 
+def import_index(conn, a, log=print):
+    """One-time: page counts looked up before the archive existed live only in books.db. Archive them per ISBN (found or not)
+    so a rebuild keeps them and they are never requested again."""
+    if a.c.execute("SELECT 1 FROM meta WHERE k='pages_imported'").fetchone(): return
+    rows = conn.execute("""SELECT b.pages, group_concat(i.isbn) FROM book b JOIN isbn i ON i.book_id=b.id
+                           WHERE b.pages IS NOT NULL GROUP BY b.id""").fetchall()
+    known = a.ol_known({i for _, s in rows for i in s.split(",")})
+    docs, asked = {}, []
+    for p, s in rows:
+        for i in s.split(",")[:2]:
+            if i in known: continue
+            asked.append(i)
+            if p: docs[i] = {"number_of_pages_median": p, "imported": "books.db"}
+    a.put_ol(docs, asked)
+    a.c.execute("INSERT OR REPLACE INTO meta VALUES('pages_imported', ?)", (f"{len(asked)} isbns",)); a.c.commit()
+    if asked: log(f"archive: imported {len(docs)} page counts ({len(asked)} ISBNs looked up before) from books.db")
+
+
 def run(conn, offline=False, log=print):
     a = Archive(log=log)
+    if not offline: import_index(conn, a, log)
     n1 = levels(conn, a, offline, log); n2 = pages(conn, a, offline, log)
     conn.execute("INSERT OR REPLACE INTO meta(k,v) VALUES('version', ?)", (str(time.time()),)); conn.commit()
     log(f"details: reading levels for {n1} books, page counts for {n2} books")

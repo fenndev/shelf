@@ -1,7 +1,9 @@
 #!/bin/sh
 # First start: crawl the first library in SEED_KEYS before serving, the rest in the background (the site picks them up live).
-# Then keep the index fresh: availability every night, full re-crawl every Sunday; reading levels and page counts
-# (cli.py details: OverDrive + Open Library) for new books after each crawl.
+# Then keep the index fresh with as few requests as possible (everything fetched is kept in data/archive.db forever):
+#   daily   titles added since the last crawl (a few requests per library) + availability (bulk, 250 titles per request)
+#   monthly (on the 1st) a full re-crawl, which also notices withdrawn titles
+#   after both: reading levels / page counts for new books (cli.py details; archived lookups are never repeated)
 #   SEED_KEYS  comma-separated OverDrive keys, or "all" for every library in pipeline/libraries.py (default tacoma,everett,anytime-puyallup)
 set -e
 cd /app
@@ -22,7 +24,9 @@ fi
   cli details
   while true; do
     sleep 86400
-    if [ "$(date +%u)" = 7 ]; then cli refresh --all && cli details; else cli availability --all; fi
+    if [ "$(date +%d)" = 01 ]; then cli refresh --all; else cli update --all; fi
+    cli availability --all
+    cli details
   done
 ) >> data/maintenance.log 2>&1 &
 

@@ -2,7 +2,7 @@
  *  (same normalised title + language = one entry; the representative is the one in most libraries, then most popular). */
 import { db, q, fresh, memo, libraries } from './db.js';
 import { COLS, card, parseFilters, filterSql, ID_LIST } from './search.js';
-import { titleKey, clusterWorks, sameWork, sameTitleLoose, isCombo } from './util.js';
+import { titleKey, clusterWorks, sameWork, sameTitleLoose, isCombo, coverPath } from './util.js';
 
 const PAGE = 48;
 
@@ -130,8 +130,8 @@ export function seriesIndex(sp) {
   const per = 48, pages = Math.max(1, Math.ceil(list.length / per));
   const page = Math.min(f.page, pages);
   const items = list.slice((page - 1) * per, page * per).map((s) => {
-    const top = db().prepare('SELECT id, title, author, author_id, color FROM book WHERE series_id=? ORDER BY (series_pos IS NULL), series_pos, pop DESC LIMIT 1').get(s.id);
-    return { id: s.id, name: s.name, n: inScope.get(s.id), total: s.n, author: top?.author, authorId: top?.author_id, cover: top ? { id: top.id, title: top.title, author: top.author, cover: `/covers/${top.id}-s.webp`, color: top.color ? '#' + top.color : null } : null };
+    const top = db().prepare('SELECT id, title, author, author_id, color, rid FROM book WHERE series_id=? ORDER BY (series_pos IS NULL), series_pos, pop DESC LIMIT 1').get(s.id);
+    return { id: s.id, name: s.name, n: inScope.get(s.id), total: s.n, author: top?.author, authorId: top?.author_id, cover: top ? { id: top.id, title: top.title, author: top.author, cover: coverPath(top.id, top.rid), color: top.color ? '#' + top.color : null } : null };
   });
   return { q: text, sort, scope: f.scope, slugs: f.slugs, total: list.length, page, pages, items };
 }

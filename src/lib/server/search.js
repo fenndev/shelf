@@ -1,7 +1,7 @@
 import { q, db, fresh, memo, cache, libraries, libById, totalBooks, myFormats } from './db.js';
 import { similarBooks } from './similar.js';
 import { getCSR, tally, topN } from './csr.js';
-import { sameAuthorish, sameWork, words, fold, dl, isbn13, isbnDigits, isbn13Ok, isbn10Ok, isbn13Check, coverUrl, titleKey, setInitialCounter } from './util.js';
+import { sameAuthorish, sameWork, words, fold, dl, isbn13, isbnDigits, isbn13Ok, isbn10Ok, isbn13Check, coverUrl, titleKey, setInitialCounter, coverPath } from './util.js';
 
 // "V. E. Schwab" = "Victoria Schwab" only while they are the only spellings with that surname + initial (see util.js sameAuthor1)
 setInitialCounter((surname, initial) => memo('initials', () => {
@@ -132,7 +132,7 @@ export function card(r) {
   }
   return {
     id: r.id, title: r.title, subtitle: r.subtitle, author: r.author, authorId: r.author_id || null, series: r.series, seriesId: r.series_id || null, seriesPos: r.series_pos ?? null, year: r.pub_date ? r.pub_date.slice(0, 4) : null,
-    lang: r.lang, cover: `/covers/${r.id}-s.webp`, color: r.color ? '#' + r.color : null, isbn: r.isbn, libs: have, av,
+    lang: r.lang, cover: coverPath(r.id, r.rid), color: r.color ? '#' + r.color : null, isbn: r.isbn, libs: have, av,
     fmts: formats().filter((x) => hasBit(r.fmt_mask || 0, x.id)).map((x) => x.code), pages: r.pages || null
   };
 }

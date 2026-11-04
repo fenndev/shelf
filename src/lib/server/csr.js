@@ -1,6 +1,6 @@
 /**
- * Compact in-memory book -> (genre | tag) lists, used to make facet counts exact for any result-set size.
- * ~3.4M (book, id) pairs as two Int32Arrays per kind (~30 MB), rebuilt only when meta.version changes (a merge happened).
+ * Compact in-memory work -> (genre | tag) lists and per-work language / formats, used to make facet counts exact for any
+ * result-set size. Rebuilt when meta.version changes (the crawler wrote).
  * Counting a 330k-book result set is a tight typed-array loop (~10 ms), versus a 3M-row SQL join.
  */
 import { q } from './db.js';
@@ -22,18 +22,18 @@ export function getCSR() {
   const v = metaVer();
   if (CSR && CSR.v === v) return CSR;
   const t0 = performance.now();
-  const maxBook = q('SELECT max(id) FROM book').pluck().get();
-  const subj = build('SELECT book_id, subject_id FROM book_subject ORDER BY book_id', maxBook);
-  const tag = build(`SELECT bt.book_id, bt.tag_id FROM book_tags bt JOIN tag t ON t.id=bt.tag_id WHERE t.n >= 5 AND t.type IN ('audience','bisac','series','publisher') ORDER BY bt.book_id`, maxBook);
+  const maxBook = q('SELECT max(id) FROM work').pluck().get() || 0;
+  const subj = build('SELECT work_id, subject_id FROM work_subject ORDER BY work_id', maxBook);
+  const tag = build(`SELECT bt.work_id, bt.tag_id FROM work_tag bt JOIN tag t ON t.id=bt.tag_id WHERE t.n >= 5 AND t.type IN ('audience','bisac','series','publisher') ORDER BY bt.work_id`, maxBook);
   const maxS = q('SELECT max(id) FROM subject').pluck().get(), maxT = q('SELECT max(id) FROM tag').pluck().get();
-  // per-book scalars for the "scope only" fast path (no other filters): one pass over `book`
-  const lang = new Uint8Array(maxBook + 1), lib = new Float64Array(maxBook + 1), fmt = new Float64Array(maxBook + 1), have = new Uint8Array(maxBook + 1);
+  // per-work scalars: one pass over `work`
+  const lang = new Uint16Array(maxBook + 1), fmt = new Float64Array(maxBook + 1), have = new Uint8Array(maxBook + 1);
   const langs = [''], langIx = new Map([['', 0]]);
-  for (const [id, l, lm, fm] of q('SELECT id, lang, lib_mask, fmt_mask FROM book').raw().all()) {
+  for (const [id, l, fm] of q('SELECT id, lang, fmt_mask FROM work').raw().all()) {
     let k = langIx.get(l ?? ''); if (k === undefined) { k = langs.length; langs.push(l ?? ''); langIx.set(l ?? '', k); }
-    lang[id] = k; lib[id] = lm; fmt[id] = fm; have[id] = 1;
+    lang[id] = k; fmt[id] = fm; have[id] = 1;
   }
-  CSR = { v, subj, tag, maxS, maxT, maxBook, lang, lib, fmt, have, langs, ms: performance.now() - t0 };
+  CSR = { v, subj, tag, maxS, maxT, maxBook, lang, fmt, have, langs, ms: performance.now() - t0 };
   return CSR;
 }
 

@@ -1,10 +1,6 @@
 import { search, homeStats } from '#lib/server/search.js';
-import { libraries } from '#lib/server/db.js';
+import { mineSummaries } from '#lib/server/libraries.js';
 export function load({ url, setHeaders }) {
   setHeaders({ 'cache-control': 'no-store' });
-  return {
-    result: search(url.searchParams),
-    libs: libraries().map(({ id, slug, name, held, n }) => ({ id, slug, name, held, n })),
-    stats: homeStats()
-  };
+  return { result: search(url.searchParams), mine: mineSummaries(), stats: homeStats() };
 }

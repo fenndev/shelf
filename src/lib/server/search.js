@@ -1,9 +1,10 @@
-import { q, db, fresh, memo, cache, libraries, libById, totalBooks } from './db.js';
+import { q, db, fresh, memo, cache, totalBooks, ID_LIST } from './db.js';
 import { similarBooks } from './similar.js';
 import { getCSR, tally, topN } from './csr.js';
-import { sameAuthorish, sameWork, words, fold, dl, isbn13, isbnDigits, isbn13Ok, isbn10Ok, isbn13Check, coverUrl, titleKey } from './util.js';
+import { words, fold, dl, isbn13, isbnDigits, isbn13Ok, isbn10Ok, isbn13Check } from './util.js';
+import { mineSlugs, collections, chipsFor, libBySlug, ancestry, indexedLibraries } from './libraries.js';
 
-const COLS = 'b.id,b.title,b.subtitle,b.author,b.series,b.pub_date,b.lang,b.cov,b.rid,b.color,b.pop,b.n_libs,b.lib_mask,b.avail_mask,b.fmt_mask,b.isbn,b.author_id,b.series_id,b.series_pos';
+const COLS = 'b.id,b.title,b.subtitle,b.author,b.series,b.pub_date,b.lang,b.color,b.pop,b.n_libs,b.n_editions,b.family_id,b.fmt_mask,b.isbn,b.author_id,b.series_id,b.series_pos';
 const SORTS = {
   popular: 'b.pop DESC, b.id',
   newest: "b.pub_date DESC, b.pop DESC",
@@ -19,7 +20,6 @@ const LIKE_RE = new RegExp('^\\s*(?:(?:some|any|good|great|more|other)?\\s*(?:bo
   'if\\s+you\\s+(?:liked|loved|enjoyed|enjoy|like|love)|what\\s+to\\s+read\\s+after|(?:more|another)\\s+like)[:\\s]+(.{2,})$', 'i');
 const PER_DEFAULT = 24;
 const hasBit = (mask, i) => Math.floor(mask / 2 ** i) % 2 === 1;
-const ID_LIST = 'SELECT value FROM json_each(?)';
 
 /* ------------------------------------------------------------------ formats / labels */
 function formats() { return memo('formats', () => q('SELECT id, code, name FROM format ORDER BY id').all()); }
@@ -34,17 +34,17 @@ const csv = (v) => (v ? String(v).split(',').map((s) => s.trim()).filter(Boolean
 
 export function parseFilters(sp) {
   const g = (k) => (sp.get ? sp.get(k) : sp[k]);
-  const libs = libraries();
-  const held = libs.filter((l) => l.held);
-  let scope = g('libs') ?? (held.length ? 'cards' : 'all');
+  // scope: 'mine' (the visitor's libraries, from the cookie; 'cards' is the old name), 'all', or a list of library slugs
+  const mine = mineSlugs();
+  let scope = g('libs') || (mine.length ? 'mine' : 'all');
+  if (scope === 'cards') scope = 'mine';
   let slugs = [];
-  if (scope === 'cards') slugs = held.map((l) => l.slug);
-  else if (scope !== 'all') slugs = csv(scope).filter((s) => libs.some((l) => l.slug === s));
-  if (scope !== 'all' && scope !== 'cards' && !slugs.length) scope = 'all';
-  const sel = libs.filter((l) => slugs.includes(l.slug));
-  const mask = sel.reduce((a, l) => a + l.bit, 0) || 0;
+  if (scope === 'mine') slugs = mine;
+  else if (scope !== 'all') slugs = csv(scope).filter((s) => libBySlug(s)).slice(0, 40);
+  if (scope !== 'all' && !slugs.length) scope = 'all';
+  const colls = scope === 'all' ? [] : collections(slugs);
   return {
-    scope, slugs, mask,
+    scope, slugs, colls,
     avail: g('avail') === '1',
     lang: csv(g('lang')),
     fmt: csv(g('fmt')),
@@ -61,9 +61,10 @@ export function parseFilters(sp) {
 
 function filterSql(f) {
   const base = []; // [clause, ...params]
-  const allMask = libraries().reduce((a, l) => a + l.bit, 0);
-  if (f.mask) base.push(['(b.lib_mask & ?) != 0', f.mask]);
-  if (f.avail) base.push(['(b.avail_mask & ?) != 0', f.mask || allMask]);
+  const cj = JSON.stringify(f.colls);
+  if (f.colls.length) base.push([`b.id IN (SELECT work_id FROM holding WHERE lib_id IN (${ID_LIST}))`, cj]);
+  if (f.avail) base.push(f.colls.length ? [`b.id IN (SELECT work_id FROM holding WHERE lib_id IN (${ID_LIST}) AND (always=1 OR avail>0))`, cj]
+    : ['b.id IN (SELECT work_id FROM holding WHERE always=1 OR avail>0)']);
   if (f.lang.length) base.push([`b.lang IN (${f.lang.map(() => '?').join(',')})`, ...f.lang]);
   if (f.fmt.length) {
     const fm = formats().filter((x) => f.fmt.includes(x.code)).reduce((a, x) => a + 2 ** x.id, 0);
@@ -74,42 +75,44 @@ function filterSql(f) {
   // Facet predicates. A rare facet drives the page query through an IN-subquery (index lookup, then sort);
   // common facets use EXISTS so the popularity-ordered scan can stop after one page.
   const facets = [
-    ...f.genre.map((id) => ({ id, tbl: 'book_subject', col: 'subject_id', n: memo('sn:' + id, () => q('SELECT n FROM subject WHERE id=?').get(id)?.n ?? 0) })),
-    ...f.tag.map((id) => ({ id, tbl: 'book_tags', col: 'tag_id', n: memo('tn:' + id, () => q('SELECT n FROM tag WHERE id=?').get(id)?.n ?? 0) })),
-    ...(f.author ? [{ id: f.author, tbl: 'book_author', col: 'author_id', n: memo('an:' + f.author, () => q('SELECT n FROM author WHERE id=?').get(f.author)?.n ?? 0) }] : [])
+    ...f.genre.map((id) => ({ id, tbl: 'work_subject', col: 'subject_id', n: memo('sn:' + id, () => q('SELECT n FROM subject WHERE id=?').get(id)?.n ?? 0) })),
+    ...f.tag.map((id) => ({ id, tbl: 'work_tag', col: 'tag_id', n: memo('tn:' + id, () => q('SELECT n FROM tag WHERE id=?').get(id)?.n ?? 0) })),
+    ...(f.author ? [{ id: f.author, tbl: 'work_author', col: 'author_id', n: memo('an:' + f.author, () => q('SELECT n FROM author WHERE id=?').get(f.author)?.n ?? 0) }] : [])
   ];
   let driver = null;
   for (const x of facets) if (x.n < 8000 && (!driver || x.n < driver.n)) driver = x;
-  const exists = (x) => [`EXISTS (SELECT 1 FROM ${x.tbl} z WHERE z.book_id=b.id AND z.${x.col}=?)`, x.id];
-  const pageClauses = [...base, ...facets.map((x) => (x === driver ? [`b.id IN (SELECT book_id FROM ${x.tbl} WHERE ${x.col}=?)`, x.id] : exists(x)))];
+  const exists = (x) => [`EXISTS (SELECT 1 FROM ${x.tbl} z WHERE z.work_id=b.id AND z.${x.col}=?)`, x.id];
+  const pageClauses = [...base, ...facets.map((x) => (x === driver ? [`b.id IN (SELECT work_id FROM ${x.tbl} WHERE ${x.col}=?)`, x.id] : exists(x)))];
   const flat = (cl) => ({ where: cl.length ? ' AND ' + cl.map((c) => c[0]).join(' AND ') : '', params: cl.flatMap((c) => c.slice(1)) });
   const out = flat(pageClauses);
   out.any = pageClauses.length > 0;
-  out.maskOnly = base.length === 1 && !!f.mask && !facets.length;     // scope is the only filter -> facets can be tallied from in-memory columns
+  out.scopeOnly = base.length === 1 && f.colls.length > 0 && !f.avail && !facets.length;     // scope is the only filter -> facets can be tallied from in-memory columns
   out.single = facets.length === 1 && pageClauses.length === 1 ? facets[0].n : null;
   if (facets.length) {
     const d = facets.reduce((a, x) => (x.n < a.n ? x : a));
     const cl = [...base, ...facets.filter((x) => x !== d).map(exists)];
     const r = flat(cl);
-    out.count = { sql: `SELECT count(*) c FROM ${d.tbl} d0 JOIN book b ON b.id=d0.book_id WHERE d0.${d.col}=?${r.where}`, params: [d.id, ...r.params] };
+    out.count = { sql: `SELECT count(*) c FROM ${d.tbl} d0 JOIN work b ON b.id=d0.work_id WHERE d0.${d.col}=?${r.where}`, params: [d.id, ...r.params] };
   }
-  else if (base.length === 1 && f.mask && Number.isInteger(Math.log2(f.mask))) {
-    out.count = { sql: 'SELECT count(DISTINCT book_id) c FROM avail WHERE lib_id=?', params: [Math.log2(f.mask)] };
+  else if (out.scopeOnly) {
+    out.count = { sql: `SELECT count(DISTINCT work_id) c FROM holding WHERE lib_id IN (${ID_LIST})`, params: [cj] };
   }
   return out;
 }
 
 /* ------------------------------------------------------------------ card projection */
-export function card(r) {
-  const libs = libraries();
-  const have = [], av = [];
-  for (const l of libs) {
-    if (hasBit(r.lib_mask, l.id)) { have.push(l.id); if (hasBit(r.avail_mask, l.id)) av.push(l.id); }
-  }
+/** a result card; `chips` = the libraries (the visitor's, or the selected ones) that can lend it, from chipsFor */
+export function card(r, chips = []) {
   return {
     id: r.id, title: r.title, subtitle: r.subtitle, author: r.author, authorId: r.author_id || null, series: r.series, seriesId: r.series_id || null, seriesPos: r.series_pos ?? null, year: r.pub_date ? r.pub_date.slice(0, 4) : null,
-    lang: r.lang, cover: `/covers/${r.id}-s.webp`, color: r.color ? '#' + r.color : null, isbn: r.isbn, libs: have, av
+    lang: r.lang, cover: `/covers/${r.id}-s.webp`, color: r.color ? '#' + r.color : null, isbn: r.isbn, nLibs: r.n_libs || 0, editions: r.n_editions > 1 ? r.n_editions : undefined, chips
   };
+}
+/** cards for a page of rows, with their library chips (one query) */
+export function cards(rows, f = null) {
+  const sel = f && f.scope !== 'all' && f.scope !== 'mine' ? f.slugs : [];
+  const ch = chipsFor(rows.map((r) => r.id), sel);
+  return rows.map((r) => card(r, ch.get(r.id) || []));
 }
 
 /* ------------------------------------------------------------------ ISBN */
@@ -118,8 +121,8 @@ export function card(r) {
 function isbnLookup(raw, max = 24) {
   const d = isbnDigits(raw);
   if (!d) return null;
-  const exact = (i) => q('SELECT book_id FROM isbn WHERE isbn=?').all(i).map((r) => r.book_id);
-  const prefix = (p) => q('SELECT i.book_id FROM isbn i JOIN book b ON b.id=i.book_id WHERE i.isbn >= ? AND i.isbn < ? GROUP BY i.book_id ORDER BY b.pop DESC LIMIT ?').all(p, p + '\uffff', max).map((r) => r.book_id);
+  const exact = (i) => q('SELECT work_id FROM isbn WHERE isbn=?').all(i).map((r) => r.work_id);
+  const prefix = (p) => q('SELECT i.work_id FROM isbn i JOIN work b ON b.id=i.work_id WHERE i.isbn >= ? AND i.isbn < ? GROUP BY i.work_id ORDER BY b.pop DESC LIMIT ?').all(p, p + '\uffff', max).map((r) => r.work_id);
   if ((d.length === 13 && isbn13Ok(d)) || (d.length === 10 && isbn10Ok(d))) {
     const i13 = isbn13(d), ids = exact(i13);
     return { ids, isbn: i13, kind: 'exact', note: ids.length ? null : `No book with ISBN ${i13} in the indexed libraries.` };
@@ -312,58 +315,70 @@ function rank(rows, scores, qw, nlib) {
 }
 
 /* ------------------------------------------------------------------ facets */
+/** the libraries listed in the filter panel: the visitor's own, then any others selected */
+function shownLibs(f) {
+  return [...new Set([...mineSlugs(), ...(f?.slugs || [])])].map(libBySlug).filter(Boolean);
+}
+/** per shown library, how many of `ids` it can lend (holdings at it or its consortium) */
+function libCounts(ids, f) {
+  const show = shownLibs(f), out = new Map();
+  if (!show.length || !ids.length) return out;
+  const anc = show.map((l) => ({ l, ids: ancestry(l).map((a) => a.id) }));
+  const all = [...new Set(anc.flatMap((x) => x.ids))];
+  const per = new Map();
+  for (const r of q(`SELECT work_id, lib_id FROM holding WHERE work_id IN (${ID_LIST}) AND lib_id IN (${ID_LIST})`).all(JSON.stringify([...ids]), JSON.stringify(all))) {
+    let s = per.get(r.lib_id); if (!s) per.set(r.lib_id, (s = new Set())); s.add(r.work_id);
+  }
+  for (const { l, ids: a } of anc) {
+    const u = new Set(); for (const x of a) for (const w of per.get(x) || []) u.add(w);
+    out.set(l.slug, u.size);
+  }
+  return out;
+}
+/** the same per library, over every work matching a browse filter (SQL, no id list) */
+function libCountsWhere(fs, f) {
+  const out = new Map();
+  for (const l of shownLibs(f)) {
+    const ids = JSON.stringify(ancestry(l).map((a) => a.id));
+    out.set(l.slug, memo(`lc:${l.slug}:${fs.where}:${JSON.stringify(fs.params)}`, () =>
+      q(`SELECT count(DISTINCT h.work_id) c FROM holding h JOIN work b ON b.id=h.work_id WHERE h.lib_id IN (${ID_LIST})${fs.where}`).get(ids, ...fs.params).c));
+  }
+  return out;
+}
+
 export function facetsFor(ids, f, approx = false) {
   const j = JSON.stringify(ids);
-  const libs = libraries();
-  const rows = q(`SELECT b.lang, b.lib_mask, b.avail_mask, b.fmt_mask FROM book b WHERE b.id IN (${ID_LIST})`).all(j);
-  const lang = new Map(), libN = new Map(), fmtN = new Map();
+  const rows = q(`SELECT b.lang, b.fmt_mask FROM work b WHERE b.id IN (${ID_LIST})`).all(j);
+  const lang = new Map(), fmtN = new Map();
   for (const r of rows) {
     lang.set(r.lang, (lang.get(r.lang) || 0) + 1);
-    for (const l of libs) if (hasBit(r.lib_mask, l.id)) libN.set(l.id, (libN.get(l.id) || 0) + 1);
     for (const x of formats()) if (hasBit(r.fmt_mask, x.id)) fmtN.set(x.code, (fmtN.get(x.code) || 0) + 1);
   }
-  const genres = q(`SELECT s.id, s.name, count(*) n FROM book_subject bs JOIN subject s ON s.id=bs.subject_id WHERE bs.book_id IN (${ID_LIST}) GROUP BY s.id ORDER BY n DESC LIMIT 60`).all(j);
-  const tagRows = q(`SELECT t.id, t.type, t.name, count(*) n FROM book_tags bt JOIN tag t ON t.id=bt.tag_id WHERE bt.book_id IN (${ID_LIST}) AND t.n >= 5 GROUP BY t.id ORDER BY n DESC`).all(j);
+  const genres = q(`SELECT s.id, s.name, count(*) n FROM work_subject bs JOIN subject s ON s.id=bs.subject_id WHERE bs.work_id IN (${ID_LIST}) GROUP BY s.id ORDER BY n DESC LIMIT 60`).all(j);
+  const tagRows = q(`SELECT t.id, t.type, t.name, count(*) n FROM work_tag bt JOIN tag t ON t.id=bt.tag_id WHERE bt.work_id IN (${ID_LIST}) AND t.n >= 5 GROUP BY t.id ORDER BY n DESC`).all(j);
   const tags = { audience: [], bisac: [], series: [], publisher: [] };
   for (const t of tagRows) if (tags[t.type] && tags[t.type].length < (t.type === 'bisac' ? 40 : 20)) tags[t.type].push(t);
-  return packFacets({ lang, libN, fmtN, genres, tags, approx, f });
+  return packFacets({ lang, libN: libCounts(ids, f), fmtN, genres, tags, approx, f });
 }
-/** Exact facets over every book matching a browse filter (no 3,000-row cap): group-by for language/library/format, typed-array tally for genres and tags. */
+/** Exact facets over every work matching a browse filter (no 2,500-row cap): typed-array tallies for language, format, genres and tags. */
 function exactFacets(fs, f) {
   const csr = getCSR();
-  const libs = libraries(), fmts = formats();
-  const lang = new Map(), libN = new Map(), fmtN = new Map();
-  let ids;
-  if (fs.maskOnly) {                                   // pure in-memory pass over the columns
-    const mask = f.mask, out = [], lc = new Map(), libC = new Int32Array(libs.length), fmC = new Int32Array(fmts.length);
-    const lbit = libs.map((l) => 2 ** l.id), fbit = fmts.map((x) => 2 ** x.id);
-    const small = lbit.concat(fbit).every((b) => b < 2 ** 30);       // bit ops are safe (and fast) while every bit fits in 30 bits
-    for (let id = 1; id <= csr.maxBook; id++) {
-      if (!csr.have[id] || (csr.lib[id] & mask) === 0) continue;
-      out.push(id);
-      const lg = csr.lang[id]; lc.set(lg, (lc.get(lg) || 0) + 1);
-      const lm = csr.lib[id], fm = csr.fmt[id];
-      if (small) {
-        for (let i = 0; i < lbit.length; i++) if ((lm & lbit[i]) !== 0) libC[i]++;
-        for (let i = 0; i < fbit.length; i++) if ((fm & fbit[i]) !== 0) fmC[i]++;
-      } else {
-        for (let i = 0; i < libs.length; i++) if (hasBit(lm, libs[i].id)) libC[i]++;
-        for (let i = 0; i < fmts.length; i++) if (hasBit(fm, fmts[i].id)) fmC[i]++;
-      }
-    }
-    ids = Int32Array.from(out);
-    cache.set('cnt:' + fs.where + JSON.stringify(fs.params), ids.length);   // the exact total falls out of the same pass
-    for (const [k, n] of lc) lang.set(csr.langs[k], n);
-    libs.forEach((l, i) => libC[i] && libN.set(l.id, libC[i]));
-    fmts.forEach((x, i) => fmC[i] && fmtN.set(x.code, fmC[i]));
-  } else {
-    ids = Int32Array.from(q(`SELECT b.id FROM book b WHERE 1=1${fs.where}`).pluck().all(...fs.params));
-    for (const r of q(`SELECT b.lang, b.lib_mask, b.fmt_mask, count(*) c FROM book b WHERE 1=1${fs.where} GROUP BY b.lang, b.lib_mask, b.fmt_mask`).all(...fs.params)) {
-      lang.set(r.lang, (lang.get(r.lang) || 0) + r.c);
-      for (const l of libs) if (hasBit(r.lib_mask, l.id)) libN.set(l.id, (libN.get(l.id) || 0) + r.c);
-      for (const x of fmts) if (hasBit(r.fmt_mask, x.id)) fmtN.set(x.code, (fmtN.get(x.code) || 0) + r.c);
-    }
+  const fmts = formats();
+  const lang = new Map(), fmtN = new Map();
+  const ids = Int32Array.from(fs.scopeOnly
+    ? q(`SELECT DISTINCT work_id FROM holding WHERE lib_id IN (${ID_LIST})`).pluck().all(JSON.stringify(f.colls))
+    : q(`SELECT b.id FROM work b WHERE 1=1${fs.where}`).pluck().all(...fs.params));
+  if (fs.scopeOnly) cache.set('cnt:' + fs.where + JSON.stringify(fs.params), ids.length);   // the exact total falls out of the same pass
+  const lc = new Map(), fmC = new Int32Array(fmts.length);
+  const fbit = fmts.map((x) => 2 ** x.id), small = fbit.every((b) => b < 2 ** 30);
+  for (const id of ids) {
+    if (id > csr.maxBook || !csr.have[id]) continue;
+    const lg = csr.lang[id]; lc.set(lg, (lc.get(lg) || 0) + 1);
+    const fm = csr.fmt[id];
+    for (let i = 0; i < fmts.length; i++) if (small ? (fm & fbit[i]) !== 0 : hasBit(fm, fmts[i].id)) fmC[i]++;
   }
+  for (const [k, n] of lc) lang.set(csr.langs[k], n);
+  fmts.forEach((x, i) => fmC[i] && fmtN.set(x.code, fmC[i]));
   const sc = tally(csr.subj, ids, csr.maxS);
   const top = topN(sc, 60);
   const names = new Map(db().prepare(`SELECT id, name FROM subject WHERE id IN (${ID_LIST})`).all(JSON.stringify(top.map((x) => x[0]))).map((r) => [r.id, r.name]));
@@ -372,33 +387,32 @@ function exactFacets(fs, f) {
   const tc = tally(csr.tag, ids, csr.maxT);
   const tags = { audience: [], bisac: [], series: [], publisher: [] };
   for (const [id, n] of topN(tc, 20000)) { const m = tm.get(id); if (m && tags[m.type].length < (m.type === 'bisac' ? 40 : 20)) tags[m.type].push({ id, type: m.type, name: m.name, n }); }
-  return packFacets({ lang, libN, fmtN, genres, tags, approx: false, f });
+  return packFacets({ lang, libN: libCountsWhere(fs, f), fmtN, genres, tags, approx: false, f });
 }
 function packFacets({ lang, libN, fmtN, genres, tags, approx, f }) {
-  const libs = libraries();
+  const mine = mineSlugs();
   return {
     approx,
     genres,
     tags,
     languages: [...lang].sort((a, b) => b[1] - a[1]).slice(0, 14).map(([code, n]) => ({ code, name: langName(code), n })),
     formats: formats().filter((x) => fmtN.get(x.code)).map((x) => ({ code: x.code, name: fmtName(x), n: fmtN.get(x.code) })).sort((a, b) => b.n - a.n),
-    libraries: libs.map((l) => ({ slug: l.slug, name: l.name, held: l.held, n: libN.get(l.id) || 0 }))
+    libraries: shownLibs(f).map((l) => ({ slug: l.slug, name: l.name, mine: mine.includes(l.slug), n: libN.get(l.slug) || 0 }))
   };
 }
-function globalFacets() {
-  return memo('gfacets', () => {
-    const libs = libraries();
-    const lang = new Map(q('SELECT lang, count(*) c FROM book GROUP BY lang').all().map((r) => [r.lang, r.c]));
-    const libN = new Map(libs.map((l) => [l.id, l.n]));
+function globalFacets(f) {
+  const base = memo('gfacets', () => {
+    const lang = new Map(q('SELECT lang, count(*) c FROM work GROUP BY lang').all().map((r) => [r.lang, r.c]));
     const fmtN = new Map();
-    for (const r of q('SELECT fmt_mask, count(*) c FROM book GROUP BY fmt_mask').all())
+    for (const r of q('SELECT fmt_mask, count(*) c FROM work GROUP BY fmt_mask').all())
       for (const x of formats()) if (hasBit(r.fmt_mask, x.id)) fmtN.set(x.code, (fmtN.get(x.code) || 0) + r.c);
     const genres = q('SELECT id, name, n FROM subject ORDER BY n DESC LIMIT 60').all();
     const tags = { audience: [], bisac: [], series: [], publisher: [] };
     for (const t of q('SELECT id, type, name, n FROM tag WHERE n >= 5 ORDER BY n DESC').all())
       if (tags[t.type] && tags[t.type].length < (t.type === 'bisac' ? 40 : 20)) tags[t.type].push(t);
-    return packFacets({ lang, libN, fmtN, genres, tags, approx: false });
+    return { lang, fmtN, genres, tags };
   });
+  return packFacets({ ...base, libN: libCountsWhere({ where: '', params: [] }, f), approx: false, f });
 }
 function selectedInfo(f) {
   const out = { genres: [], tags: [], author: null };
@@ -418,14 +432,14 @@ export function search(sp, { mode = 'all' } = {}) {
   if (!['all', 'title', 'author', 'series', 'desc'].includes(mode)) mode = 'all';
   const fs = filterSql(f);
   const res = { q: raw, mode, filters: f, sel: selectedInfo(f), items: [], total: 0, page: f.page, per: f.per, via: 'browse', ms: 0 };
-  const nlib = Math.max(1, libraries().length);
+  const nlib = memo('maxlibs', () => Math.max(1, q('SELECT max(n_libs) FROM work').pluck().get() || 1));
 
   // ---- ISBN
   const ib = isbnLookup(raw);
   if (ib) {
-    const rows = ib.ids.length ? db().prepare(`SELECT ${COLS} FROM book b WHERE b.id IN (${ID_LIST})`).all(JSON.stringify(ib.ids)) : [];
+    const rows = ib.ids.length ? db().prepare(`SELECT ${COLS} FROM work b WHERE b.id IN (${ID_LIST})`).all(JSON.stringify(ib.ids)) : [];
     res.via = 'isbn'; res.isbn = ib.isbn; res.isbnKind = ib.kind;
-    res.items = rows.map(card); res.total = rows.length;
+    res.items = cards(rows, f); res.total = rows.length;
     res.facets = null; res.ms = performance.now() - t0;
     if (ib.note) res.note = ib.note;
     return res;
@@ -503,27 +517,18 @@ export function search(sp, { mode = 'all' } = {}) {
   }
   const ids = [...cand.keys()];
   if (!ids.length) { res.facets = null; res.ms = performance.now() - t0; return res; }
-  const rows = db().prepare(`SELECT ${COLS} FROM book b WHERE b.id IN (${ID_LIST})${fs2.where}`).all(JSON.stringify(ids), ...fs2.params);
+  const rows = db().prepare(`SELECT ${COLS} FROM work b WHERE b.id IN (${ID_LIST})${fs2.where}`).all(JSON.stringify(ids), ...fs2.params);
   const qw = info.all.length ? info.all : wordsA(raw);
   rank(rows, cand, qw, nlib);
   if (rows.length && /fuzzy/.test(res.via) && Math.max(...rows.map((r) => r.tmin)) < 0.5) res.weak = true;   // only trigram look-alikes, nothing really matches
   const sort = f.sort && f.sort !== 'relevance' ? f.sort : 'relevance';
   if (sort === 'relevance') rows.sort((a, b) => b.score - a.score);
   else sortRows(rows, sort);
-  // collapse other editions of the same title by the same author in the same language ("frankenstein" had 7 in the first 48); the best-ranked one stays
-  { const seen = new Map(); let w = 0;
-    for (const r of rows) {
-      const k = titleKey(r.title) + '|' + r.lang;
-      const list = seen.get(k) || [];
-      // same work (not another volume: "Kaguya-sama: Love Is War, Volume 2") by the same author, also under a spelling variant ("Mary W. Shelley" / "Mary Shelly")
-      if (k.length > 6 && list.some((a) => sameAuthorish(a.author, r.author) && sameWork(a, r))) continue;
-      list.push(r); seen.set(k, list); rows[w++] = r;
-    }
-    if (w < rows.length) { res.merged = rows.length - w; rows.length = w; } }
+  // one row of `work` is one card: editions were grouped by the crawler (shelf-crawler internal/match)
   res.total = rows.length; res.capped = ids.length >= CAP;
   res.sort = sort;
   const start = (f.page - 1) * f.per;
-  res.items = rows.slice(start, start + f.per).map(card);
+  res.items = cards(rows.slice(start, start + f.per), f);
   res.facets = facetsFor(rows.map((r) => r.id), f, res.capped);
   res.ms = performance.now() - t0;
   return res;
@@ -546,14 +551,14 @@ function browse(res, f, fs, t0) {
   res.sort = sort; res.via = 'browse';
   const start = (f.page - 1) * f.per;
   const order = SORTS[sort];
-  const sql = `SELECT ${COLS} FROM b_view b WHERE 1=1${fs.where} ORDER BY ${order} LIMIT ? OFFSET ?`.replace('b_view', 'book');
+  const sql = `SELECT ${COLS} FROM work b WHERE 1=1${fs.where} ORDER BY ${order} LIMIT ? OFFSET ?`;
   const rows = q(sql).all(...fs.params, f.per, start);
-  res.items = rows.map(card);
-  const key = 'cnt:' + fs.where + JSON.stringify(fs.params);
-  if (fs.maskOnly) memo('fac:' + key, () => exactFacets(fs, f));   // fills the total as a side effect (cheaper than a COUNT(*))
+  res.items = cards(rows, f);
+  const key = 'cnt:' + fs.where + JSON.stringify(fs.params) + mineSlugs().join(',');
+  if (fs.scopeOnly) memo('fac:' + key, () => exactFacets(fs, f));   // fills the total as a side effect (cheaper than a COUNT(*))
   res.total = fs.single != null ? fs.single : fs.count ? memo(key, () => q(fs.count.sql).get(...fs.count.params).c)
-    : fs.any ? memo(key, () => q(`SELECT count(*) c FROM book b WHERE 1=1${fs.where}`).get(...fs.params).c) : totalBooks();
-  if (!fs.any) res.facets = globalFacets();
+    : fs.any ? memo(key, () => q(`SELECT count(*) c FROM work b WHERE 1=1${fs.where}`).get(...fs.params).c) : totalBooks();
+  if (!fs.any) res.facets = globalFacets(f);
   else {
     res.facets = memo('fac:' + key, () => exactFacets(fs, f));
   }
@@ -586,7 +591,7 @@ export function suggest(raw, limit = 6) {
   if (text.length < 2) return out;
   const ib = isbnLookup(text, limit);
   if (ib) {
-    if (ib.ids.length) out.books = db().prepare(`SELECT ${COLS} FROM book b WHERE b.id IN (${ID_LIST})`).all(JSON.stringify(ib.ids.slice(0, limit))).map(card);
+    if (ib.ids.length) out.books = cards(db().prepare(`SELECT ${COLS} FROM work b WHERE b.id IN (${ID_LIST})`).all(JSON.stringify(ib.ids.slice(0, limit))));
     out.confident = ib.kind === 'exact' && out.books.length > 0; out.note = ib.note || null;
     out.ms = performance.now() - t0; return out;
   }
@@ -597,8 +602,8 @@ export function suggest(raw, limit = 6) {
   const qw = info.all.length ? info.all : wordsA(text);
   const score = () => {
     if (!cand.size) return [];
-    const rows = db().prepare(`SELECT ${COLS} FROM book b WHERE b.id IN (${ID_LIST})`).all(JSON.stringify([...cand.keys()]));
-    rank(rows, cand, qw, libraries().length);
+    const rows = db().prepare(`SELECT ${COLS} FROM work b WHERE b.id IN (${ID_LIST})`).all(JSON.stringify([...cand.keys()]));
+    rank(rows, cand, qw, memo('maxlibs', () => Math.max(1, q('SELECT max(n_libs) FROM work').pluck().get() || 1)));
     return rows.sort((a, b) => b.score - a.score);
   };
   if (cand.size < 3) for (const r of trigramCandidates(text, 60)) cand.set(r.id, -r.s * 0.6);
@@ -609,7 +614,7 @@ export function suggest(raw, limit = 6) {
     if (added) rows = score();
   }
   if (rows.length) {
-    out.books = rows.slice(0, limit).map(card);
+    out.books = cards(rows.slice(0, limit));
     out.top = { tmin: +rows[0].tmin.toFixed(2), tsim: +rows[0].tsim.toFixed(2) };
     out.confident = rows[0].tmin >= 0.65;
   } else out.confident = false;
@@ -626,8 +631,8 @@ export function suggest(raw, limit = 6) {
       if (near.length) {
         out.authors = near;
         if (!out.confident || (out.top?.tmin ?? 0) < 0.9) {                           // the title matches are look-alikes; show the author's best-known books instead
-          const top = db().prepare(`SELECT ${COLS} FROM book b WHERE b.author_id=? AND b.lang='en' ORDER BY b.pop DESC, b.n_libs DESC LIMIT ?`).all(near[0].id, limit);
-          if (top.length) out.books = top.map(card);
+          const top = db().prepare(`SELECT ${COLS} FROM work b WHERE b.author_id=? AND b.lang='en' ORDER BY b.pop DESC, b.n_libs DESC LIMIT ?`).all(near[0].id, limit);
+          if (top.length) out.books = cards(top);
         }
       }
     }
@@ -642,7 +647,7 @@ export function suggest(raw, limit = 6) {
 /** Neighbours of one book. Engine lives in similar.js (embedding scan + series/author candidates + rerank). */
 export function similar(id, sp, limit = 30) {
   fresh();
-  return similarBooks(id, parseFilters(sp || new URLSearchParams()), limit, { COLS, card, filterSql });
+  return similarBooks(id, parseFilters(sp || new URLSearchParams()), limit, { COLS, cards, filterSql });
 }
 
 import zlib from 'node:zlib';
@@ -652,16 +657,17 @@ export { require_inflate as inflate };
 export function cardsByIds(ids) {
   fresh();
   if (!ids.length) return [];
-  const rows = db().prepare(`SELECT ${COLS} FROM book b WHERE b.id IN (${ID_LIST})`).all(JSON.stringify(ids));
-  const m = new Map(rows.map((r) => [r.id, card(r)]));
+  const rows = db().prepare(`SELECT ${COLS} FROM work b WHERE b.id IN (${ID_LIST})`).all(JSON.stringify(ids));
+  const cs = cards(rows);
+  const m = new Map(cs.map((c) => [c.id, c]));
   return ids.map((i) => m.get(i)).filter(Boolean);
 }
 export function homeStats() {
   fresh();
-  return memo('stats', () => ({ books: totalBooks(), libraries: libraries().length, authors: q('SELECT count(*) c FROM author').get().c }));
+  return memo('stats', () => ({ books: totalBooks(), libraries: indexedLibraries().length, authors: q('SELECT count(*) c FROM author').get().c }));
 }
 
-export { COLS, filterSql, ID_LIST };
+export { COLS, filterSql };
 
 /** build the in-memory facet columns and the default-scope facets right after start-up so the first library-filter request is fast */
 export function warmFacets() {

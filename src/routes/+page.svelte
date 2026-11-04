@@ -21,7 +21,7 @@
   let facets = $state(untrack(() => data.result.facets));
   let pageNo = $state(untrack(() => data.result.page) || 1), loading = $state(false), more = $state(false), err = $state('');
   let drawer = $state(false), box, sentinel = $state();
-  const libs = $derived(data.libs);
+  const mine = $derived(data.mine);
   const hasQuery = $derived(p.q.trim().length > 0);
   const dirty = $derived(hasQuery || p.genre.length || p.tag.length || p.lang.length || p.fmt.length || p.author || p.avail || p.y1 || p.y2 || p.libs === 'all');
   let ctl, seq = 0;
@@ -76,7 +76,8 @@
   {#if dirty}<h1 class="sr-only">Search results</h1>{/if}
   {#if !dirty}
     <h1 class="text-3xl font-bold tracking-tight sm:text-4xl">Every ebook at your library, <span class="text-stamp">one search.</span></h1>
-    <p class="mx-auto mt-2 max-w-xl text-ink2">{nf.format(data.stats.books)} ebooks across {data.stats.libraries} libraries. Search by title, author, ISBN or “books like…”.</p>
+    <p class="mx-auto mt-2 max-w-xl text-ink2">{nf.format(data.stats.books)} ebooks across {nf.format(data.stats.libraries)} library collections. Search by title, author, ISBN or “books like…”.</p>
+    {#if !mine.length}<p class="mx-auto mt-2 max-w-xl text-sm"><a class="font-medium text-stamp underline underline-offset-2" href="/libraries" data-testid="pick-libraries">Choose your libraries</a> <span class="text-ink2">to see what you can borrow.</span></p>{/if}
   {/if}
   <div class="{dirty ? '' : 'mt-5'} text-left">
     <SearchBox bind:this={box} bind:value={p.q} bind:mode={p.in} oninput={typed} onsubmit={change} onpick={pickSug} />
@@ -100,7 +101,7 @@
 <div class="flex gap-8">
   <aside class="hidden w-64 shrink-0 lg:block">
     <div class="sticky top-[4.5rem] max-h-[calc(100dvh-5.5rem)] overflow-y-auto pb-6 pr-2 scroll-thin">
-      <Filters bind:p {facets} sel={res.sel} onchange={change} {libs} />
+      <Filters bind:p {facets} sel={res.sel} onchange={change} {mine} />
     </div>
   </aside>
 
@@ -111,7 +112,7 @@
       </button>
       <div class="text-sm text-ink2" data-testid="count">
         <b class="text-ink tabular-nums">{res.total >= 2500 && res.capped ? '2,500+' : nf.format(res.total)}</b> {res.total === 1 ? 'book' : 'books'}
-        {#if hasQuery}for “{p.q}”{/if} <span class="hidden sm:inline">{scopeLabel}</span>{#if res.merged}<span class="text-xs" title="Other editions of the same title by the same author are folded into one result"> · {res.merged} duplicate {res.merged === 1 ? 'edition' : 'editions'} merged</span>{/if}
+        {#if hasQuery}for “{p.q}”{/if} <span class="hidden sm:inline">{scopeLabel}</span>
         <span class="ml-1 text-xs text-ink2" title="server time">{Math.round(res.ms)} ms</span>
       </div>
       {#if viaNote}<span class="stamp">{viaNote}</span>{/if}
@@ -148,7 +149,7 @@
 
     <h2 class="sr-only">Results</h2>
     <div class="grid grid-cols-2 gap-x-2 gap-y-3 transition-opacity sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 {loading ? 'opacity-50' : ''}">
-      {#each items as b, i (b.id)}<BookCard book={b} {libs} eager={i < 6} />{/each}
+      {#each items as b, i (b.id)}<BookCard book={b} eager={i < 6} />{/each}
       {#if more}{#each Array(6) as _, i (i)}<div class="p-2"><div class="skeleton aspect-[2/3] rounded"></div><div class="skeleton mt-2 h-3 w-4/5 rounded"></div></div>{/each}{/if}
     </div>
 
@@ -156,7 +157,7 @@
       <div class="mx-auto mt-12 max-w-md text-center">
         <p class="text-lg font-semibold">No books found</p>
         <p class="mt-1 text-sm text-ink2">{res.note || 'Try fewer filters or a different spelling.'}</p>
-        {#if res.filters.scope !== 'all'}<button class="btn ghost mt-4" onclick={() => { p.libs = 'all'; change(); }}>Search all {data.stats.libraries} libraries</button>{/if}
+        {#if res.filters.scope !== 'all'}<button class="btn ghost mt-4" onclick={() => { p.libs = 'all'; change(); }}>Search all libraries</button>{/if}
       </div>
     {/if}
     <div bind:this={sentinel} class="h-10"></div>
@@ -169,7 +170,7 @@
     <button class="absolute inset-0 bg-black/50" aria-label="Close filters" onclick={() => (drawer = false)}></button>
     <div class="absolute inset-y-0 right-0 flex w-[88%] max-w-sm flex-col bg-paper shadow-2xl">
       <div class="flex items-center justify-between border-b border-rule px-4 py-3"><b>Filters</b><button class="btn ghost !py-1" onclick={() => (drawer = false)}>Done · {nf.format(res.total)}</button></div>
-      <div class="flex-1 overflow-y-auto p-4"><Filters bind:p {facets} sel={res.sel} onchange={change} {libs} /></div>
+      <div class="flex-1 overflow-y-auto p-4"><Filters bind:p {facets} sel={res.sel} onchange={change} {mine} /></div>
     </div>
   </div>
 {/if}

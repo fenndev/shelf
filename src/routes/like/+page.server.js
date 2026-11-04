@@ -1,8 +1,8 @@
 import { similar, suggest, cardsByIds, parseFilters } from '#lib/server/search.js';
-import { libraries } from '#lib/server/db.js';
+import { mineSummaries } from '#lib/server/libraries.js';
 export function load({ url, setHeaders }) {
   setHeaders({ 'cache-control': 'no-store' });
-  const libs = libraries().map(({ id, slug, name, held }) => ({ id, slug, name, held }));
+  const libs = mineSummaries();
   const q = (url.searchParams.get('q') || '').trim();
   const pf = parseFilters(url.searchParams), f = { scope: pf.scope, slugs: pf.slugs };
   const bookParam = (url.searchParams.get('book') || '').trim();

@@ -16,15 +16,16 @@
   });
   function toggleFav() { const a = favs.get(); const i = a.indexOf(b.id); if (i >= 0) a.splice(i, 1); else a.unshift(b.id); favs.set(a); fav = !fav; }
   const long = $derived(b.description.length > 700);
-  const rows = $derived(b.availability.map((a) => ({ ...a, l: live[a.rid] })));
+  const rows = $derived(b.availability.map((a) => ({ ...a, l: live[a.lib + '|' + a.rid] })));
   const primary = $derived(rows.find((r) => r.held) || rows[0]);
   const tagTypes = { audience: 'Audience', bisac: 'Category', series: 'Series', publisher: 'Publisher', language: 'Language' };
   function status(r) {
     const v = r.l && !r.l.error ? r.l : null;
-    const avail = v ? v.available : r.available, owned = v ? v.owned : r.owned, holds = v ? v.holds : r.holds, always = v ? v.always : r.always;
+    const avail = v ? v.available : r.available, owned = v ? v.owned : r.owned, holds = v ? v.holds : r.holds, always = v ? v.always : r.always, wait = v ? v.waitDays : r.waitDays;
     if (always) return { t: 'Always available', c: 'text-ok', dot: 'bg-ok' };
+    if (owned == null) return { t: 'Availability not checked yet', c: 'text-ink2', dot: 'bg-rule' };
     if (avail > 0) return { t: `${avail} of ${owned} available`, c: 'text-ok', dot: 'bg-ok' };
-    return { t: `Waitlist · ${holds} hold${holds === 1 ? '' : 's'} on ${owned} cop${owned === 1 ? 'y' : 'ies'}${v?.waitDays ? ` · ~${v.waitDays} days` : ''}`, c: 'text-star', dot: 'bg-star' };
+    return { t: `Waitlist · ${holds ?? 0} hold${holds === 1 ? '' : 's'} on ${owned} cop${owned === 1 ? 'y' : 'ies'}${wait ? ` · ~${wait} days` : ''}`, c: 'text-star', dot: 'bg-star' };
   }
 </script>
 
@@ -53,7 +54,11 @@
       {#if b.pubDate}<div><dt class="inline mr-1.5">Published</dt><dd class="inline text-ink">{b.pubDate.slice(0, 10)}</dd></div>{/if}
       {#if b.langName}<div><dt class="inline mr-1.5">Language</dt><dd class="inline text-ink">{b.langName}</dd></div>{/if}
       {#if b.isbns.length}<div><dt class="inline mr-1.5">ISBN</dt><dd class="inline select-all font-mono text-ink">{b.isbns[0]}</dd></div>{/if}
+      {#if b.editions > 1}<div><dt class="inline mr-1.5">Editions</dt><dd class="inline text-ink">{b.editions}</dd></div>{/if}
     </dl>
+    {#if b.otherLanguages.length}
+      <p class="mt-2 text-sm text-ink2" data-testid="other-languages">Also in {#each b.otherLanguages as o, i (o.id)}{#if i}, {/if}<a class="text-stamp hover:underline" href="/book/{o.id}">{o.name}</a>{/each}</p>
+    {/if}
 
     {#if b.genres.length}
       <div class="mt-4 flex flex-wrap gap-1.5">
@@ -72,6 +77,7 @@
       <span class="text-xs font-normal text-ink2">{#if liveState === 'loading'}checking live availability…{:else if liveState === 'ok'}live from Libby{:else}snapshot (live check failed){/if}</span>
     </h2>
     {#if !rows.length}<p class="text-ink2">Not in any indexed library.</p>{/if}
+    {#if !data.mine.length && rows.length}<p class="mb-3 text-sm text-ink2"><a class="font-medium text-stamp underline underline-offset-2" href="/libraries">Choose your libraries</a> to see yours first.</p>{/if}
     <ul class="grid gap-2 sm:grid-cols-2">
       {#each rows as r (r.lib)}
         {@const s = status(r)}
@@ -81,6 +87,7 @@
             <span class="font-semibold">{r.libName.replace(/\(.*?\)/, '').trim()}</span>
             {#if r.held}<span class="stamp">your library</span>{/if}
           </div>
+          {#if r.via}<div class="-mt-1 text-xs text-ink2">through {r.via}</div>{/if}
           <div class="text-sm {s.c}">{s.t}</div>
           {#if r.formats.length}<div class="text-xs text-ink2">{r.formats.join(' · ')}{#if r.editions > 1}{' '}· best of {r.editions} editions{/if}</div>{/if}
           <div class="mt-auto flex gap-2 pt-1">
@@ -90,6 +97,7 @@
         </li>
       {/each}
     </ul>
+    {#if b.moreLibraries}<p class="mt-2 text-sm text-ink2">…and {b.moreLibraries} more {b.moreLibraries === 1 ? 'library' : 'libraries'} ({b.nLibraries} in all).</p>{/if}
 
     {#if b.tags.length}
       <h2 class="mb-2 mt-8 text-lg font-semibold">Tags</h2>
@@ -110,7 +118,7 @@
   {:else if !sim.items.length}<p class="text-ink2">No similar titles found.</p>
   {:else}
     <div class="grid grid-cols-2 gap-x-2 gap-y-3 sm:grid-cols-4 lg:grid-cols-6">
-      {#each sim.items as s (s.id)}<BookCard book={s} libs={data.libs} why={s.why} />{/each}
+      {#each sim.items as s (s.id)}<BookCard book={s} why={s.why} />{/each}
     </div>
   {/if}
 </section>

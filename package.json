@@ -7,8 +7,6 @@
     "dev": "vite dev --host 0.0.0.0",
     "build": "vite build",
     "start": "HOST=0.0.0.0 PORT=${PORT:-4173} node build",
-    "db:build": "python3 pipeline/build_db.py",
-    "lib:add": "python3 pipeline/cli.py add",
     "check": "node scripts/check.mjs",
     "smoke": "node scripts/smoke.mjs",
     "test": "npm run check && npm run smoke"
@@ -24,8 +22,7 @@
   },
   "dependencies": {
     "@fontsource/poppins": "^5.3.0",
-    "better-sqlite3": "^13.0.3",
-    "sharp": "^0.35.5"
+    "better-sqlite3": "^13.0.3"
   },
   "imports": {
     "#lib/*": "./src/lib/*"

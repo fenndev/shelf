@@ -1,41 +1,74 @@
+/**
+ * The search index (schema v2, written by shelf-crawler; see its docs/contract.md). Opened read-only: the web app never
+ * writes to it, creates tables or runs migrations. The crawler publishes a new generation by swapping the EBOOKS_DB symlink,
+ * and changes the current one in place (meta.version); both are picked up here.
+ */
 import Database from 'better-sqlite3';
 import path from 'node:path';
 import fs from 'node:fs';
 
 export const ROOT = process.cwd();
-export const DB_PATH = process.env.EBOOKS_DB || path.join(ROOT, 'data/books.db');
+export const DB_PATH = process.env.EBOOKS_DB || path.join(ROOT, 'data/index/books.db');
+/** the schema majors this code understands */
+export const SCHEMA_MAJOR = 2;
 
-let _db;
-export function db() {
-  if (!_db) {
-    if (!fs.existsSync(DB_PATH)) throw new Error(`Database not found at ${DB_PATH}. Run: npm run db:build`);
-    _db = new Database(DB_PATH, { fileMustExist: true });
-    _db.pragma('journal_mode = WAL');
-    _db.pragma('busy_timeout = 15000');
-    _db.pragma('cache_size = -200000');
-    _db.pragma('mmap_size = 2147483648');
-    _db.pragma('temp_store = MEMORY');
-    _db.pragma('synchronous = NORMAL');
+let _db = null, _target = null, _checked = 0;
+const stmts = new Map();
+
+function open(target) {
+  const d = new Database(target, { readonly: true, fileMustExist: true });
+  d.pragma('busy_timeout = 5000');
+  d.pragma('cache_size = -200000');
+  d.pragma('mmap_size = 2147483648');
+  d.pragma('query_only = 1');
+  const v = d.prepare("SELECT v FROM meta WHERE k='schema_version'").pluck().get() ?? null;
+  const major = v == null ? 1 : parseInt(v, 10);
+  if (major !== SCHEMA_MAJOR) {
+    d.close();
+    throw Object.assign(new Error(`The index at ${target} has schema ${v ?? '1.x'}; this Shelf reads ${SCHEMA_MAJOR}.x. Update Shelf or shelf-crawler.`), { status: 503 });
   }
+  return d;
+}
+
+function resolveTarget() {
+  if (!fs.existsSync(DB_PATH)) throw Object.assign(new Error(`No index at ${DB_PATH} yet: shelf-crawler publishes it (shelf-crawler export).`), { status: 503 });
+  return fs.realpathSync(DB_PATH);
+}
+
+/** the open index; re-opened (at most once a second) when the crawler has published a new generation */
+export function db() {
+  const now = Date.now();
+  if (_db && now - _checked < 1000) return _db;
+  _checked = now;
+  const target = resolveTarget();
+  if (_db && target === _target) return _db;
+  const fresh = open(target);
+  const old = _db;
+  _db = fresh; _target = target; stmts.clear(); cache.clear(); ver = null;
+  if (old) setTimeout(() => { try { old.close(); } catch {} }, 60000).unref();   // let requests in flight finish
   return _db;
 }
 
-const stmts = new Map();
 /** cached prepared statement */
 export function q(sql) {
+  const d = db();
   let s = stmts.get(sql);
-  if (!s) { s = db().prepare(sql); stmts.set(sql, s); }
+  if (!s) { s = d.prepare(sql); stmts.set(sql, s); }
   return s;
 }
 
-/** Everything derived from the DB is cached here and dropped whenever another process (the Python worker) writes. */
+/** Everything derived from the index is cached here, keyed on meta.version (changes on every crawler write). */
 export const cache = new Map();
-let ver = null;
+let ver = null, verChecked = 0;
 export function fresh() {
-  const v = db().pragma('data_version', { simple: true });
+  const now = Date.now();
+  db();
+  if (ver !== null && now - verChecked < 500) return;
+  verChecked = now;
+  const v = (q('PRAGMA data_version').pluck().get()) + '/' + (q("SELECT v FROM meta WHERE k='version'").pluck().get() ?? '');
   if (v !== ver) { ver = v; cache.clear(); }
 }
-export function invalidate() { cache.clear(); }
+export const version = () => { fresh(); return ver; };
 
 export function memo(key, fn) {
   if (cache.has(key)) return cache.get(key);
@@ -44,10 +77,6 @@ export function memo(key, fn) {
   return v;
 }
 
-export function libraries() {
-  fresh();
-  return memo('libs', () => q(`SELECT id, slug, key, name, site, home, held, is_consortium AS consortium, status, n_titles AS n, crawled_at AS crawledAt, note
-    FROM library ORDER BY held DESC, n_titles DESC, id`).all().map((l) => ({ ...l, held: !!l.held, consortium: !!l.consortium, bit: 2 ** l.id })));
-}
-export function libById() { return memo('libById', () => new Map(libraries().map((l) => [l.id, l]))); }
-export function totalBooks() { fresh(); return memo('nbooks', () => q('SELECT count(*) c FROM book').get().c); }
+export const ID_LIST = 'SELECT value FROM json_each(?)';
+export function totalBooks() { fresh(); return memo('nbooks', () => q('SELECT count(*) c FROM work').get().c); }
+export function meta() { fresh(); return memo('meta', () => Object.fromEntries(q('SELECT k, v FROM meta').all().map((r) => [r.k, r.v]))); }

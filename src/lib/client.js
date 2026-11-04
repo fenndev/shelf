@@ -29,10 +29,16 @@ export function seriesLabel(name, pos) {
   return `${name} #${Number.isInteger(pos) ? pos : +pos.toFixed(2)}`;
 }
 export function scopeText(f, n = 1) {
-  if (f.scope === 'cards') return 'at your library';
-  if (f.scope === 'all') return 'in all indexed libraries';
+  if (f.scope === 'mine' || f.scope === 'cards') return f.slugs.length === 1 ? 'at your library' : 'at your libraries';
+  if (f.scope === 'all') return 'in all libraries';
   const k = f.slugs.length;
   return `in ${k} selected ${k === 1 ? 'library' : 'libraries'}`;
 }
 const LANG = { en: 'English', es: 'Spanish', fr: 'French', de: 'German', it: 'Italian', pt: 'Portuguese', ru: 'Russian', ko: 'Korean', zh: 'Chinese', ja: 'Japanese', nl: 'Dutch', pl: 'Polish' };
 export const langLabel = (c) => LANG[c] || c;
+
+/** the visitor's libraries live in a cookie (slugs), read by the server on every request */
+export const myLibs = {
+  get() { const m = /(?:^|; )shelf_libs=([^;]*)/.exec(document.cookie); return m ? decodeURIComponent(m[1]).split(',').filter(Boolean) : []; },
+  set(slugs) { document.cookie = `shelf_libs=${encodeURIComponent(slugs.slice(0, 20).join(','))}; path=/; max-age=${400 * 86400}; samesite=lax`; }
+};

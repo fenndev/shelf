@@ -9,7 +9,8 @@
     "start": "HOST=0.0.0.0 PORT=${PORT:-4173} node build",
     "check": "node scripts/check.mjs",
     "smoke": "node scripts/smoke.mjs",
-    "test": "npm run check && npm run smoke"
+    "test": "npm run unit && npm run check && npm run smoke",
+    "unit": "node scripts/unit.mjs"
   },
   "devDependencies": {
     "@sveltejs/adapter-node": "^6.0.1",

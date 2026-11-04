@@ -47,7 +47,7 @@ export function looksLikeIsbn(raw) {
 }
 
 /** OverDrive cover.  `cov` is the CDN image bucket ("4951-1"); a trailing "!" means the CDN path has the nested
- *  "EE5/06A/A4/" folders (first 3+3+2 hex digits of the id).  See pipeline/merge.py cover_code(). */
+ *  "EE5/06A/A4/" folders (first 3+3+2 hex digits of the id).  See shelf-crawler internal/text CoverCode(). */
 export function coverUrl(cov, rid, size = 150) {
   if (!cov || !rid) return null;
   const nested = cov.endsWith('!'), bucket = nested ? cov.slice(0, -1) : cov, id = rid.toUpperCase();

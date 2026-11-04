@@ -7,7 +7,6 @@
     "dev": "vite dev --host 0.0.0.0",
     "build": "vite build",
     "start": "HOST=0.0.0.0 PORT=${PORT:-4173} node build",
-    "lib": "python3 pipeline/cli.py",
     "check": "node scripts/check.mjs",
     "smoke": "node scripts/smoke.mjs",
     "unit": "node scripts/unit.mjs",

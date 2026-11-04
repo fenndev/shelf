@@ -110,7 +110,9 @@ try {
   { const vols = (r?.items || []).filter((i) => /^Kaguya-sama: Love Is War, Volume/.test(i.title)), sid = vols[0]?.seriesId;
     if (sid) { x = await get(`/series/${sid}`); ok(`N9: the Kaguya-sama series page shows every volume in the index (${vols.length}), not one card`, x.s === 200 && bookLinks(x.t) >= vols.length, `cards=${bookLinks(x.t)}`); } else skip('N9 series page', 'Kaguya-sama not in this index'); }
   r = await search({ q: 'pokemon adventures', per: '48' });
-  ok('N9: "pokemon adventures" shows many numbered volumes', (r?.total || 0) >= 20, `total=${r?.total}`);
+  { const vols = (r?.items || []).filter((i) => /^Pok[eé]mon Adventures/i.test(i.title)).map((i) => i.title + '|' + (i.subtitle || ''));
+    if (vols.length >= 2) ok('N9: "pokemon adventures" keeps every numbered volume as its own card', !r.merged && new Set(vols).size === vols.length, `merged=${r.merged}`);
+    else skip('N9 pokemon volumes', 'fewer than two Pokémon Adventures volumes in this index'); }
   r = await search({ q: 'frankenstein', per: '48' });
   ok('N9 (no regression): same-work editions still collapse for "frankenstein"', (r?.merged || 0) > 0 || (r?.total || 0) < 60, `merged=${r?.merged}`);
   r = await search({ q: 'cabin fever', per: '48' });
@@ -173,11 +175,11 @@ try {
     ok('fmt=any overrides saved formats', !b.filters.fmt.length); }
   { const r = await search({ len: 'short', per: '24' });
     if (r?.facets?.known?.pages > 0) ok('len=short only returns books under 200 pages', r.total > 0 && r.items.every((i) => i.pages > 0 && i.pages < 200), JSON.stringify(r.items.map((i) => i.pages)));
-    else skip('length filter', 'no page counts yet (run cli.py details)');
+    else skip('length filter', 'no page counts yet (run shelf-crawler details)');
     const l = await search({ rl: 'g35', per: '24' });
     if (r?.facets?.known?.grade > 0) { const det = await Promise.all(l.items.slice(0, 6).map(async (i) => (await get(`/api/book/${i.id}`)).j.grade));
       ok('rl=g35 returns grade 3-5 books', l.total > 0 && det.every((g) => g >= 3 && g < 6), JSON.stringify(det)); }
-    else skip('reading-level filter', 'no levels yet (run cli.py details)'); }
+    else skip('reading-level filter', 'no levels yet (run shelf-crawler details)'); }
 } catch (e) { failN++; console.log('  ✗ unexpected error:', e.stack || e); }
 
 /* ---- browser checks (optional) */

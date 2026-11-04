@@ -7,7 +7,7 @@
  *  (Google Books was tried: its keyless quota answers 429, so it is not part of the chain.)
  *
  * Files under data/covers/ are keyed by the cover's OverDrive reserve id (else the ISBN), not the book id, so they survive a
- * rebuild of books.db (`cli.py rebuild` can renumber books):
+ * rebuild of books.db (`shelf-crawler rebuild` can renumber books):
  *   orig/<key>.<ext>     the image as downloaded: kept forever, never evicted
  *   <key>.webp, <key>-s.webp   400 px / 200 px renders, made from the original on demand
  *   none/<key>           "no cover anywhere", re-checked after NEG_DAYS (default a year)

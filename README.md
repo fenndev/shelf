@@ -3,7 +3,7 @@
 SvelteKit 3 (Svelte 5) + Tailwind v4 front end over a single SQLite file (FTS5 + trigram + spell index + a dense-embedding "similar" engine).
 Inspired by library.nomadovernormal.com. Data comes from OverDrive's public, unauthenticated "thunder" API (the one Libby's web app uses).
 
-Libraries are **pre-crawled** by whoever runs the site (the default set is Washington's OverDrive libraries, `pipeline/libraries.py`).
+Libraries are **pre-crawled** by [shelf-crawler](https://github.com/fenndev/shelf-crawler), a separate Go service that writes the index this site reads (default set: Washington's OverDrive libraries).
 Each visitor ticks the ones they have a card for on **My libraries**; that choice is a cookie in their browser (no accounts), and search, filters,
 "available now" and the borrow buttons then default to those libraries. Every book links straight to Libby to borrow it or place a hold.
 
@@ -17,37 +17,14 @@ PORT=4173 HOST=0.0.0.0 npm start     # -> http://localhost:4173
 ```
 
 The DB is `data/books.db` (override with `EBOOKS_DB=/path/books.db`). It is **not** in git (~1 GB); extract `shelf-data.tar.gz` or build it (below).
-The Python side needs `requests numpy scipy scikit-learn rapidfuzz`: `python3 -m venv .venv && .venv/bin/pip install -r pipeline/requirements.txt`.
 
-## Building the database (pre-crawling libraries)
+## The index (shelf-crawler)
 
-The web app only reads the DB. All crawling is done with `pipeline/cli.py` (alias `npm run lib --`), in the foreground, one crawl at a time (file lock):
-
-```bash
-python3 pipeline/cli.py seed --dry-run   # verify every key in pipeline/libraries.py against the live API
-python3 pipeline/cli.py seed             # add + crawl every listed library not indexed yet (creates data/books.db if missing)
-python3 pipeline/cli.py update --all       # only titles added since the last crawl (addedDate filter): ~2 requests for Tacoma. Cron daily
-python3 pipeline/cli.py availability --all   # copies / holds for known titles via the bulk API (Tacoma 27k titles: ~1 min). Cron daily
-python3 pipeline/cli.py refresh --all    # full re-crawl: also finds withdrawn titles. Cron monthly (see costs below)
-python3 pipeline/cli.py rebuild          # regenerate books.db from data/archive.db with no network at all (~1 min for 44k listings)
-python3 pipeline/cli.py add "Multnomah County Library"   # or: add --key multcolib
-python3 pipeline/cli.py details          # reading levels (OverDrive) + page counts (Open Library, 1 req/s) for books not looked up yet
-python3 pipeline/cli.py refresh kcls | remove kcls | list | find "sno isle" | directory
-python3 pipeline/similar.py              # optional full refit of the similar-books vectors (new works get vectors automatically)
-```
-
-A crawl (`pipeline/crawl.py`) pages through `thunder.api.overdrive.com/v2/libraries/{key}/media?mediaTypes=ebook` (`CRAWL_RPS`, default 2 req/s);
-each item carries that library's copies / available / holds, so the crawl is also an availability snapshot. The API serves at most
-200 pages of 100 (deeper pages repeat page 200), so bigger queries are split recursively by maturity level, language, BISAC code and
-subject. Estimated requests per full crawl (from walking the split tree): Tacoma (27k ebooks) ~300, KCLS (258k) ~11k, Sno-Isle (329k)
-~14k; SPL (194k) and Pierce County (146k) were measured with an older split order at ~15k / ~9k and should be about half that now.
-That is hours at 2 req/s, hence monthly; `update` covers the days in between. `availability` uses
-`/media/availability?titleIds=` (250 ids per request), so even KCLS takes ~1,000 requests.
-New works get metadata from `/v2/media/bulk` (`enrich.py`), then are merged (`merge.py`: reserve id -> ISBN-13 -> normalised title+author;
-Everett's 16,401 ebooks matched 6,517 works already indexed from Tacoma), authors/series linked (`derive.py`) and embedded (`similar.py`;
-the first library fits the model). A refresh that gets less than 90% of the library's reported total is rejected, so a flaky crawl never
-wipes a library; a single page that keeps failing (the API sometimes answers 500) is skipped and counted against that 90%.
-The bitmask design holds at most 52 libraries.
+This repository is only the website. It opens `data/books.db` (`EBOOKS_DB` to move it) and never crawls, merges or calls the
+catalogue APIs to build it. [shelf-crawler](https://github.com/fenndev/shelf-crawler) does all of that: crawling (full and
+"added since"), the permanent archive of every response (`data/archive.db`), merging editions into works, authors and series,
+reading levels and page counts, similar-book vectors, and an offline `rebuild`. Both share one data directory.
+The `books.db` schema is the contract between the two (`internal/index/schema.sql` there; `src/lib/server/*.js` here).
 
 ## Search features
 
@@ -87,21 +64,10 @@ The bitmask design holds at most 52 libraries.
 * **Length and reading level:** `book.pages` comes from Open Library (work-level median page count by ISBN; roughly 25–45% of
   books get one), `book.grade` / `lexile` / `interest` from OverDrive's levels (ATOS, else the reading-level grade range; about a
   quarter of books, mostly children's and teen titles). Books without the value are left out while that filter is on, and the
-  filter says how many books have it. `cli.py details` backfills both incrementally; the container runs it after each crawl.
+  filter says how many books have it. `shelf-crawler details` backfills both incrementally after each crawl.
 * The site is read-only: there are no admin endpoints, logins or tokens. Changing the index is the CLI's job.
 * The web server itself calls out for covers (OverDrive CDN, Open Library) and live availability. Node's built-in `fetch` ignores
   `HTTPS_PROXY`; if the server must go through a proxy, start it with `NODE_USE_ENV_PROXY=1` (Node 22.21+).
-
-## The archive: everything fetched is kept
-
-`data/archive.db` (`pipeline/archive.py`; `SHELF_ARCHIVE` to move it) is only ever added to, and nothing in it is requested again:
-raw `/media/bulk` metadata per title (including "not found"), every raw catalogue listing per library with first-seen / last-seen
-and a `gone` date once a complete full crawl no longer finds it, availability history (a row whenever copies / holds / wait change),
-every Open Library answer per ISBN (including misses, plus first-published year, ratings and subjects), every crawl with its request count.
-`books.db` is an index built from it: `cli.py rebuild` regenerates it offline (checked on Tacoma + Everett: identical counts for books,
-availability, ISBNs, page counts, descriptions and covers; same tests pass). The old `data/enrich/enrich.jsonl` and page counts already
-in `books.db` are imported on first use, so upgrading re-fetches nothing. After upgrading, one full crawl per library (`refresh`)
-fills the listings that `rebuild` needs; until then `rebuild` skips those libraries. Back up `data/archive.db` and `data/covers/orig/`.
 
 ## Covers
 
@@ -118,21 +84,29 @@ fills the listings that `rebuild` needs; until then `rebuild` skips those librar
 
 ## Deploying
 
-One image runs the site and keeps the index fresh (`Dockerfile`, `docker/entrypoint.sh`). Mount a volume at `/app/data`.
-On first start it crawls the first library in `SEED_KEYS` before serving (Tacoma: ~5 min), adds the others in the background
-(the site picks them up live), then runs `update --all` + `availability --all` daily and `refresh --all` on the 1st of the month (log: `data/maintenance.log`).
+Two containers share one data directory: the crawler writes `books.db` (and `archive.db`), the site reads it and keeps
+`covers/`. The site answers errors until the crawler has written its first index (Tacoma: about 5 minutes).
 
-```bash
-docker build -t shelf .
-docker run -d -p 3000:3000 -v shelf-data:/app/data -e SEED_KEYS=tacoma,everett,anytime-puyallup shelf   # -> http://localhost:3000
-# SEED_KEYS=all crawls every library in pipeline/libraries.py (hours; KCLS/SPL/Sno-Isle dominate)
+```yaml
+services:
+  shelf-crawler:
+    build: ../shelf-crawler          # github.com/fenndev/shelf-crawler
+    restart: unless-stopped
+    environment:
+      - SEED_KEYS=tacoma,everett,anytime-puyallup   # "all" = every Washington library (hours)
+      - TZ=America/Los_Angeles                      # RUN_AT (default 03:30) is local time
+    volumes: [ "./data:/data" ]
+  shelf:
+    build: .
+    restart: unless-stopped
+    environment:
+      - ORIGIN=https://shelf.example.com
+    volumes: [ "./data:/app/data" ]
+    ports: [ "3000:3000" ]            # or join your reverse proxy's network instead
 ```
 
-**Fly.io** (`fly.toml` included; set a unique `app` name): `fly launch --copy-config --no-deploy`, `fly volumes create shelf_data --size 3`, `fly deploy`.
-1 GB RAM is enough for a few libraries; give it 2 GB and a 5 GB volume for the full Washington set. Keep one machine (SQLite is single-writer).
-
-Notes: static hosting cannot work (search runs server-side against SQLite). The image is Debian 13 based because the FTS index needs
-SQLite >= 3.43 (Debian 12's Python ships 3.40). Outbound HTTPS is needed to thunder.api.overdrive.com, the OverDrive cover CDN and openlibrary.org.
+Static hosting cannot work (search runs server-side against SQLite). The image is Debian 13 based because the FTS index needs
+SQLite >= 3.43. Outbound HTTPS: the OverDrive API and cover CDN, openlibrary.org (covers and live availability are fetched by the site).
 
 ## Tests
 
@@ -146,7 +120,7 @@ npm test         # both
 If `playwright-core` is installed (or `PLAYWRIGHT_MODULE=/path/to/playwright-core`, `CHROMIUM=/path/to/chrome`) it also checks 375 px overflow, the generated-cover fallback when every cover request fails, and the combobox ARIA wiring.
 
 ## Layout
-`src/lib/server/` search.js (queries/ranking/facets), libs.js (book detail, live availability), db.js (DB + per-visitor libraries) · `src/routes/` pages + `api/*` · `pipeline/` crawler, merge and CLI · `data/` DB + caches.
+`src/lib/server/` search.js (queries/ranking/facets), libs.js (book detail, live availability), db.js (DB + per-visitor libraries) · `src/routes/` pages + `api/*` · `data/` index (from shelf-crawler) + cover cache.
 Detached restart/rebuild of the production server: `setsid nohup ./restart.sh build &` (omit `build` to just restart; env `HOST`, `PORT`).
 
 ## Limitations

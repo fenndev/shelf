@@ -22,7 +22,7 @@ export function db() {
   return _db;
 }
 
-/** Columns added after the first release; the Python pipeline (merge.migrate) adds the same ones. */
+/** Columns added after the first release; shelf-crawler (internal/index migrations) adds the same ones. */
 const MIGRATIONS = [['library', 'avail_at', 'TEXT'], ['avail', 'wait', 'INTEGER'], ['book', 'pages', 'INTEGER'],
   ['book', 'grade', 'REAL'], ['book', 'lexile', 'INTEGER'], ['book', 'interest', 'TEXT']];
 function migrate(d) {

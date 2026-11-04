@@ -1,7 +1,7 @@
 /**
  * "Similar to" engine.
  *
- *  1. dense neighbours: brute-force cosine over the int8 embeddings in table `embed` (built by pipeline/similar.py:
+ *  1. dense neighbours: brute-force cosine over the int8 embeddings in table `embed` (built by shelf-crawler, internal/index/similar.go:
  *     TF-IDF of description+title and idf-weighted subject/BISAC/audience tokens, reduced with SVD).  ~400k x 256 int8,
  *     scanned in a few tens of ms; the library/language filter is applied *inside* the scan so small libraries still get neighbours.
  *  2. candidates injected from the same series and the same author (cheap, high precision).
@@ -174,7 +174,7 @@ function computeSimilar(id, filt, limit, { COLS, card, filterSql }) {
   const subj = new Set(q('SELECT subject_id FROM book_subject WHERE book_id=?').all(id).map((r) => r.subject_id));
   const bisac = new Set(q("SELECT bt.tag_id FROM book_tags bt JOIN tag t ON t.id=bt.tag_id WHERE bt.book_id=? AND t.type='bisac'").all(id).map((r) => r.tag_id));
   if (row < 0) {
-    // no embedding yet (book added since the last pipeline run): fall back to the rarest shared BISAC heading / subject
+    // no embedding yet (book added since the last crawler run): fall back to the rarest shared BISAC heading / subject
     const tags = [...bisac]; const rare = tags.length ? q(`SELECT id FROM tag WHERE id IN (${tags.map(() => '?').join(',')}) ORDER BY n ASC LIMIT 1`).get(...tags) : null;
     if (rare) for (const r of q('SELECT b.id FROM book_tags t JOIN book b ON b.id=t.book_id WHERE t.tag_id=? ORDER BY b.pop DESC LIMIT 300').all(rare.id)) if (r.id !== id && !cos.has(r.id)) cos.set(r.id, 0);
   }

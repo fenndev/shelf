@@ -47,6 +47,9 @@ export function bookDetail(id) {
     id: b.id, title: b.title, subtitle: b.subtitle, series: b.series, seriesId: b.series_id || null, seriesPos: b.series_pos ?? null, publisher: b.publisher, pubDate: b.pub_date,
     lang: b.lang, langName: langName(b.lang), isbn: b.isbn, cover: `/covers/${b.id}.webp`, coverSmall: `/covers/${b.id}-s.webp`,
     color: b.color ? '#' + b.color : null, maturity: b.maturity, editions: b.n_editions,
+    // Open Library's readers (schema 2.2+): shown with its count, and only once a few people have rated it
+    rating: b.rating_n > 0 ? { avg: b.rating, n: b.rating_n } : null, wantToRead: b.want_to_read || null,
+    openLibrary: b.ol_key ? 'https://openlibrary.org' + b.ol_key : null,
     otherLanguages: langs.map((x) => ({ id: x.id, lang: x.lang, name: langName(x.lang) })),
     description: t ? inflate(t.description) : '',
     authors: q('SELECT a.id, a.name, ba.role FROM work_author ba JOIN author a ON a.id=ba.author_id WHERE ba.work_id=? ORDER BY (ba.role=\'Author\') DESC, a.id').all(id),

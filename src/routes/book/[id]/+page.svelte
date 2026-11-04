@@ -49,6 +49,13 @@
     <p class="mt-2 text-lg">
       {#each b.authors as a, i (a.id)}{#if i}<span class="text-ink2">{', '}</span>{/if}<a href="/author/{a.id}" class="font-medium hover:text-stamp hover:underline" itemprop="author" title="Books by {a.name}">{a.name}</a>{#if a.role && a.role !== 'Author'}<span class="text-sm text-ink2"> ({a.role})</span>{/if}{/each}
     </p>
+    {#if b.rating || b.wantToRead}
+      <p class="mt-2 text-sm text-ink2" data-testid="rating">
+        {#if b.rating}<span class="font-semibold text-ink" aria-label="Rated {b.rating.avg.toFixed(1)} out of 5">★ {b.rating.avg.toFixed(1)}</span>
+          · {b.rating.n} {b.rating.n === 1 ? 'rating' : 'ratings'}{/if}{#if b.rating && b.wantToRead} · {/if}{#if b.wantToRead}{b.wantToRead} want to read{/if}
+        {#if b.openLibrary} on <a class="text-stamp hover:underline" href={b.openLibrary} target="_blank" rel="noopener">Open Library</a>{/if}
+      </p>
+    {/if}
     <dl class="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm text-ink2">
       {#if b.publisher}<div><dt class="inline mr-1.5">Publisher</dt><dd class="inline text-ink">{b.publisher}</dd></div>{/if}
       {#if b.pubDate}<div><dt class="inline mr-1.5">Published</dt><dd class="inline text-ink">{b.pubDate.slice(0, 10)}</dd></div>{/if}

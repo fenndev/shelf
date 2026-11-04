@@ -41,7 +41,7 @@ export function authorBooks(id, sp) {
   if (!a) return null;
   const f = parseFilters(sp);
   const fs = filterSql(scopeFilters(f));
-  const sel = (roleSql, w, params) => db().prepare(`SELECT ${COLS},b.st FROM work b WHERE b.id IN (SELECT work_id FROM work_author WHERE author_id=?${roleSql})${w}`).all(id, ...params);
+  const sel = (roleSql, w, params) => db().prepare(`SELECT ${COLS()},b.st FROM work b WHERE b.id IN (SELECT work_id FROM work_author WHERE author_id=?${roleSql})${w}`).all(id, ...params);
   let role = " AND role='Author'";
   let rows = sel(role, fs.where, fs.params);
   let all = sel(role, '', []);
@@ -71,8 +71,8 @@ export function seriesBooks(id, sp) {
   if (!s) return null;
   const f = parseFilters(sp);
   const fs = filterSql({ ...scopeFilters(f), lang: [], fmt: f.fmt });
-  const rows = db().prepare(`SELECT ${COLS},b.st FROM work b WHERE b.series_id=? AND b.twin_of IS NULL${fs.where}`).all(id, ...fs.params);
-  const allRows = db().prepare(`SELECT ${COLS},b.st FROM work b WHERE b.series_id=? AND b.twin_of IS NULL`).all(id);
+  const rows = db().prepare(`SELECT ${COLS()},b.st FROM work b WHERE b.series_id=? AND b.twin_of IS NULL${fs.where}`).all(id, ...fs.params);
+  const allRows = db().prepare(`SELECT ${COLS()},b.st FROM work b WHERE b.series_id=? AND b.twin_of IS NULL`).all(id);
   // language: the series' main language by default (translations would otherwise appear as extra volumes)
   const langN = new Map();
   for (const r of rows.length ? rows : allRows) langN.set(r.lang, (langN.get(r.lang) || 0) + 1);

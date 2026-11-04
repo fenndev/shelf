@@ -28,6 +28,7 @@
     {#if book.seriesId && book.series}<p class="text-xs"><a href="/series/{book.seriesId}" class="relative z-10 block w-fit max-w-full truncate py-1 font-medium text-stamp hover:underline" title="Series: {book.series}">{seriesLabel(book.series, book.seriesPos)}</a></p>{/if}
     {#if why}<p class="mt-0.5 truncate text-[11px] italic text-stamp">{why}</p>{/if}
     <div class="mt-1.5 flex flex-wrap items-center gap-1">
+      {#if book.rating}<span class="rounded bg-rule px-1.5 py-px text-[10px] font-semibold leading-4 text-ink" title="{book.rating.avg.toFixed(1)} out of 5 from {book.rating.n} Open Library ratings">★ {book.rating.avg.toFixed(1)}</span>{/if}
       {#if book.lang && book.lang !== 'en'}<span class="rounded bg-rule px-1.5 py-px text-[10px] font-semibold leading-4 text-ink" title="Language: {langLabel(book.lang)}">{langLabel(book.lang)}</span>{/if}
       {#if book.alsoLangs?.length}<span class="rounded bg-rule px-1.5 py-px text-[10px] font-semibold leading-4 text-ink" title="Also in {book.alsoLangs.map(langLabel).join(', ')}">+{book.alsoLangs.length} {book.alsoLangs.length === 1 ? 'language' : 'languages'}</span>{/if}
       {#each chips.slice(0, 4) as c (c.slug)}

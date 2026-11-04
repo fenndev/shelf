@@ -1,18 +1,24 @@
-import { q, db, fresh, memo, cache, totalBooks, ID_LIST } from './db.js';
+import { q, db, fresh, memo, cache, totalBooks, ID_LIST, hasColumn } from './db.js';
 import { similarBooks } from './similar.js';
 import { getCSR, tally, topN } from './csr.js';
 import { words, fold, dl, isbn13, isbnDigits, isbn13Ok, isbn10Ok, isbn13Check } from './util.js';
 import { mineSlugs, collections, chipsFor, libBySlug, ancestry, indexedLibraries } from './libraries.js';
 
-const COLS = 'b.id,b.title,b.subtitle,b.author,b.series,b.pub_date,b.lang,b.color,b.pop,b.n_libs,b.n_editions,b.family_id,b.fmt_mask,b.isbn,b.author_id,b.series_id,b.series_pos';
+const BASE_COLS = 'b.id,b.title,b.subtitle,b.author,b.series,b.pub_date,b.lang,b.color,b.pop,b.n_libs,b.n_editions,b.family_id,b.fmt_mask,b.isbn,b.author_id,b.series_id,b.series_pos';
+/** the columns cards read; the Open Library rating ones only when the index has them (schema 2.2+) */
+const COLS_FN = () => (hasColumn('work', 'rating') ? BASE_COLS + ',b.rating,b.rating_n' : BASE_COLS);
 const SORTS = {
   popular: 'b.pop DESC, b.id',
   newest: "b.pub_date DESC, b.pop DESC",
   oldest: "b.pub_date ASC, b.pop DESC",
   title: 'b.st ASC, b.id',
   author: 'b.sa ASC, b.st ASC',
-  libraries: 'b.n_libs DESC, b.pop DESC'
+  libraries: 'b.n_libs DESC, b.pop DESC',
+  // weighted average: a few ratings are pulled toward a typical 3.8 until about 10 readers agree; unrated books last
+  rated: 'b.rating IS NULL, (b.rating * b.rating_n + 38.0) / (b.rating_n + 10) DESC, b.pop DESC'
 };
+/** the ORDER BY for a sort, falling back to popular on an index without ratings */
+const orderFor = (sort) => (sort === 'rated' && !hasColumn('work', 'rating') ? SORTS.popular : SORTS[sort]);
 const CAP = 2500;
 /** "books like X", "similar to X", "more like X", "if you liked X", "read-alikes for X", "what to read after X" ... */
 const LIKE_RE = new RegExp('^\\s*(?:(?:some|any|good|great|more|other)?\\s*(?:books?|novels?|titles?|ebooks?|reads?|stories|something|anything|stuff)\\s+)*' +
@@ -105,7 +111,7 @@ function filterSql(f) {
 export function card(r, chips = []) {
   return {
     id: r.id, title: r.title, subtitle: r.subtitle, author: r.author, authorId: r.author_id || null, series: r.series, seriesId: r.series_id || null, seriesPos: r.series_pos ?? null, year: r.pub_date ? r.pub_date.slice(0, 4) : null,
-    lang: r.lang, cover: `/covers/${r.id}-s.webp`, color: r.color ? '#' + r.color : null, isbn: r.isbn, nLibs: r.n_libs || 0, editions: r.n_editions > 1 ? r.n_editions : undefined, chips
+    lang: r.lang, cover: `/covers/${r.id}-s.webp`, color: r.color ? '#' + r.color : null, isbn: r.isbn, nLibs: r.n_libs || 0, rating: r.rating_n >= 5 ? { avg: r.rating, n: r.rating_n } : undefined, editions: r.n_editions > 1 ? r.n_editions : undefined, chips
   };
 }
 /** cards for a page of rows, with their library chips (one query) */
@@ -437,7 +443,7 @@ export function search(sp, { mode = 'all' } = {}) {
   // ---- ISBN
   const ib = isbnLookup(raw);
   if (ib) {
-    const rows = ib.ids.length ? db().prepare(`SELECT ${COLS} FROM work b WHERE b.id IN (${ID_LIST})`).all(JSON.stringify(ib.ids)) : [];
+    const rows = ib.ids.length ? db().prepare(`SELECT ${COLS_FN()} FROM work b WHERE b.id IN (${ID_LIST})`).all(JSON.stringify(ib.ids)) : [];
     res.via = 'isbn'; res.isbn = ib.isbn; res.isbnKind = ib.kind;
     res.items = cards(rows, f); res.total = rows.length;
     res.facets = null; res.ms = performance.now() - t0;
@@ -517,7 +523,7 @@ export function search(sp, { mode = 'all' } = {}) {
   }
   const ids = [...cand.keys()];
   if (!ids.length) { res.facets = null; res.ms = performance.now() - t0; return res; }
-  const rows = db().prepare(`SELECT ${COLS} FROM work b WHERE b.id IN (${ID_LIST})${fs2.where}`).all(JSON.stringify(ids), ...fs2.params);
+  const rows = db().prepare(`SELECT ${COLS_FN()} FROM work b WHERE b.id IN (${ID_LIST})${fs2.where}`).all(JSON.stringify(ids), ...fs2.params);
   const qw = info.all.length ? info.all : wordsA(raw);
   rank(rows, cand, qw, nlib);
   if (rows.length && /fuzzy/.test(res.via) && Math.max(...rows.map((r) => r.tmin)) < 0.5) res.weak = true;   // only trigram look-alikes, nothing really matches
@@ -534,6 +540,7 @@ export function search(sp, { mode = 'all' } = {}) {
   return res;
 }
 
+const weighted = (r) => (r.rating == null ? 0 : (r.rating * r.rating_n + 38) / (r.rating_n + 10));
 function sortRows(rows, sort) {
   const cmp = {
     popular: (a, b) => b.pop - a.pop,
@@ -541,7 +548,8 @@ function sortRows(rows, sort) {
     oldest: (a, b) => (a.pub_date || '9').localeCompare(b.pub_date || '9') || b.pop - a.pop,
     title: (a, b) => (a.title || '').localeCompare(b.title || ''),
     author: (a, b) => (a.author || '').localeCompare(b.author || ''),
-    libraries: (a, b) => b.n_libs - a.n_libs || b.pop - a.pop
+    libraries: (a, b) => b.n_libs - a.n_libs || b.pop - a.pop,
+    rated: (a, b) => Number(a.rating == null) - Number(b.rating == null) || weighted(b) - weighted(a) || b.pop - a.pop
   }[sort];
   rows.sort(cmp);
 }
@@ -550,8 +558,8 @@ function browse(res, f, fs, t0) {
   const sort = f.sort && f.sort !== 'relevance' ? f.sort : 'popular';
   res.sort = sort; res.via = 'browse';
   const start = (f.page - 1) * f.per;
-  const order = SORTS[sort];
-  const sql = `SELECT ${COLS} FROM work b WHERE 1=1${fs.where} ORDER BY ${order} LIMIT ? OFFSET ?`;
+  const order = orderFor(sort);
+  const sql = `SELECT ${COLS_FN()} FROM work b WHERE 1=1${fs.where} ORDER BY ${order} LIMIT ? OFFSET ?`;
   const rows = q(sql).all(...fs.params, f.per, start);
   res.items = cards(rows, f);
   const key = 'cnt:' + fs.where + JSON.stringify(fs.params) + mineSlugs().join(',');
@@ -591,7 +599,7 @@ export function suggest(raw, limit = 6) {
   if (text.length < 2) return out;
   const ib = isbnLookup(text, limit);
   if (ib) {
-    if (ib.ids.length) out.books = cards(db().prepare(`SELECT ${COLS} FROM work b WHERE b.id IN (${ID_LIST})`).all(JSON.stringify(ib.ids.slice(0, limit))));
+    if (ib.ids.length) out.books = cards(db().prepare(`SELECT ${COLS_FN()} FROM work b WHERE b.id IN (${ID_LIST})`).all(JSON.stringify(ib.ids.slice(0, limit))));
     out.confident = ib.kind === 'exact' && out.books.length > 0; out.note = ib.note || null;
     out.ms = performance.now() - t0; return out;
   }
@@ -602,7 +610,7 @@ export function suggest(raw, limit = 6) {
   const qw = info.all.length ? info.all : wordsA(text);
   const score = () => {
     if (!cand.size) return [];
-    const rows = db().prepare(`SELECT ${COLS} FROM work b WHERE b.id IN (${ID_LIST})`).all(JSON.stringify([...cand.keys()]));
+    const rows = db().prepare(`SELECT ${COLS_FN()} FROM work b WHERE b.id IN (${ID_LIST})`).all(JSON.stringify([...cand.keys()]));
     rank(rows, cand, qw, memo('maxlibs', () => Math.max(1, q('SELECT max(n_libs) FROM work').pluck().get() || 1)));
     return rows.sort((a, b) => b.score - a.score);
   };
@@ -631,7 +639,7 @@ export function suggest(raw, limit = 6) {
       if (near.length) {
         out.authors = near;
         if (!out.confident || (out.top?.tmin ?? 0) < 0.9) {                           // the title matches are look-alikes; show the author's best-known books instead
-          const top = db().prepare(`SELECT ${COLS} FROM work b WHERE b.author_id=? AND b.lang='en' ORDER BY b.pop DESC, b.n_libs DESC LIMIT ?`).all(near[0].id, limit);
+          const top = db().prepare(`SELECT ${COLS_FN()} FROM work b WHERE b.author_id=? AND b.lang='en' ORDER BY b.pop DESC, b.n_libs DESC LIMIT ?`).all(near[0].id, limit);
           if (top.length) out.books = cards(top);
         }
       }
@@ -647,14 +655,14 @@ export function suggest(raw, limit = 6) {
 /** Neighbours of one book. Engine lives in similar.js (embedding scan + series/author candidates + rerank). */
 export function similar(id, sp, limit = 30) {
   fresh();
-  return similarBooks(id, parseFilters(sp || new URLSearchParams()), limit, { COLS, cards, filterSql });
+  return similarBooks(id, parseFilters(sp || new URLSearchParams()), limit, { COLS: COLS_FN(), cards, filterSql });
 }
 
 
 export function cardsByIds(ids) {
   fresh();
   if (!ids.length) return [];
-  const rows = db().prepare(`SELECT ${COLS} FROM work b WHERE b.id IN (${ID_LIST})`).all(JSON.stringify(ids));
+  const rows = db().prepare(`SELECT ${COLS_FN()} FROM work b WHERE b.id IN (${ID_LIST})`).all(JSON.stringify(ids));
   const cs = cards(rows);
   const m = new Map(cs.map((c) => [c.id, c]));
   return ids.map((i) => m.get(i)).filter(Boolean);
@@ -664,7 +672,7 @@ export function homeStats() {
   return memo('stats', () => ({ books: totalBooks(), libraries: indexedLibraries().length, authors: q('SELECT count(*) c FROM author').get().c }));
 }
 
-export { COLS, filterSql };
+export { COLS_FN as COLS, filterSql };
 
 /** build the in-memory facet columns and the default-scope facets right after start-up so the first library-filter request is fast */
 export function warmFacets() {

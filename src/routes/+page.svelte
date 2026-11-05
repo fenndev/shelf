@@ -20,7 +20,7 @@
   let items = $state(untrack(() => data.result.items));
   let facets = $state(untrack(() => data.result.facets));
   let pageNo = $state(untrack(() => data.result.page) || 1), loading = $state(false), more = $state(false), err = $state('');
-  let drawer = $state(false), box, sentinel = $state();
+  let drawer = $state(false), box, sentinel = $state(), filterDialog = $state(), doneButton = $state();
   const mine = $derived(data.mine);
   const hasQuery = $derived(p.q.trim().length > 0);
   const dirty = $derived(hasQuery || p.genre.length || p.tag.length || p.lang.length || p.fmt.length || p.author || p.avail || p.y1 || p.y2 || p.libs === 'all');
@@ -61,7 +61,13 @@
     io.observe(sentinel);
     return () => io.disconnect();
   });
-  $effect(() => { if (drawer) document.body.style.overflow = 'hidden'; return () => (document.body.style.overflow = ''); });
+  $effect(() => {
+    if (!filterDialog) return;
+    if (drawer) { filterDialog.showModal(); doneButton?.focus(); }
+    else filterDialog.close();
+    document.body.style.overflow = drawer ? 'hidden' : '';
+    return () => { document.body.style.overflow = ''; };
+  });
 
   const SORTS = [['', 'Best match / popular'], ['popular', 'Most popular'], ['newest', 'Newest'], ['oldest', 'Oldest'], ['title', 'Title A–Z'], ['author', 'Author A–Z'], ['libraries', 'In most libraries'], ['rated', 'Highest rated']];
   const viaNote = $derived({ fuzzy: 'Fuzzy match', 'fts+fuzzy': 'Fuzzy match', isbn: 'ISBN lookup', description: 'Matched in descriptions' }[res.via]);
@@ -77,7 +83,7 @@
   {#if !dirty}
     <h1 class="text-3xl font-bold tracking-tight sm:text-4xl">Every ebook at your library, <span class="text-stamp">one search.</span></h1>
     <p class="mx-auto mt-2 max-w-xl text-ink2">{nf.format(data.stats.books)} ebooks across {nf.format(data.stats.libraries)} library collections. Search by title, author, ISBN or “books like…”.</p>
-    {#if !mine.length}<p class="mx-auto mt-2 max-w-xl text-sm"><a class="font-medium text-stamp underline underline-offset-2" href="/libraries" data-testid="pick-libraries">Choose your libraries</a> <span class="text-ink2">to see what you can borrow.</span></p>{/if}
+    {#if !mine.length}<p class="mx-auto mt-2 max-w-xl text-sm"><a class="tap-link font-medium text-stamp underline underline-offset-2" href="/libraries" data-testid="pick-libraries">Choose your libraries</a> <span class="text-ink2">to see what you can borrow.</span></p>{/if}
   {/if}
   <div class="{dirty ? '' : 'mt-5'} text-left">
     <SearchBox bind:this={box} bind:value={p.q} bind:mode={p.in} oninput={typed} onsubmit={change} onpick={pickSug} />
@@ -165,12 +171,11 @@
   </section>
 </div>
 
-{#if drawer}
-  <div class="fixed inset-0 z-50 lg:hidden">
+<dialog bind:this={filterDialog} aria-labelledby="filter-title" oncancel={() => (drawer = false)} onclose={() => (drawer = false)}
+  class="fixed inset-0 m-0 h-full max-h-none w-full max-w-none border-0 bg-transparent p-0 text-ink">
     <button class="absolute inset-0 bg-black/50" aria-label="Close filters" onclick={() => (drawer = false)}></button>
     <div class="absolute inset-y-0 right-0 flex w-[88%] max-w-sm flex-col bg-paper shadow-2xl">
-      <div class="flex items-center justify-between border-b border-rule px-4 py-3"><b>Filters</b><button class="btn ghost !py-1" onclick={() => (drawer = false)}>Done · {nf.format(res.total)}</button></div>
+      <div class="flex items-center justify-between border-b border-rule px-4 py-3"><b id="filter-title">Filters</b><button bind:this={doneButton} class="btn ghost !py-1" onclick={() => (drawer = false)}>Done · {nf.format(res.total)}</button></div>
       <div class="flex-1 overflow-y-auto p-4"><Filters bind:p {facets} sel={res.sel} onchange={change} {mine} /></div>
     </div>
-  </div>
-{/if}
+</dialog>

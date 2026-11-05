@@ -15,7 +15,7 @@
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     localStorage.setItem('theme', dark ? 'dark' : 'light');
   }
-  const nav = [['/', 'Search'], ['/like', 'Find more like it'], ['/series', 'Series'], ['/saved', 'Saved'], ['/libraries', 'Libraries']];
+  const nav = [['/', 'Search'], ['/like', 'Find more like it'], ['/series', 'Series'], ['/saved', 'Saved'], ['/banned', 'Banned books'], ['/libraries', 'Libraries']];
 </script>
 
 <svelte:head><title>Shelf — ebook search at your library</title></svelte:head>

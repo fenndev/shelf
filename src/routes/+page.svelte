@@ -73,8 +73,12 @@
   const viaNote = $derived({ fuzzy: 'Fuzzy match', 'fts+fuzzy': 'Fuzzy match', isbn: 'ISBN lookup', description: 'Matched in descriptions' }[res.via]);
   const nFilters = $derived(p.genre.length + p.tag.length + p.lang.length + p.fmt.length + (p.avail ? 1 : 0) + (p.author ? 1 : 0) + (p.y1 ? 1 : 0) + (p.y2 ? 1 : 0));
   const scopeLabel = $derived(scopeText(res.filters));
-  const tryThese = $derived(data.tryThese || []);   // built from this index and checked to find books (search.js trySuggestions)
+  const tryThese = $derived(data.tryThese || []);
+  const g = $derived(data.guide || {});                // the guide's examples, from this index (search.js guideExamples)
+  const fieldEx = $derived(['author', 'title', 'series', 'genre', 'desc'].map((k) => g[k]).filter(Boolean));   // built from this index and checked to find books (search.js trySuggestions)
 </script>
+
+{#snippet ex(text)}<button type="button" class="guide-ex" onclick={() => { p.q = text; run(true); }}>{text}</button>{/snippet}
 
 <svelte:head><title>{p.q ? p.q + ' — Shelf' : 'Shelf — ebook search at your library'}</title></svelte:head>
 
@@ -99,11 +103,11 @@
       <summary class="mx-auto w-fit cursor-pointer text-xs underline underline-offset-2">How to search</summary>
       <ul class="mt-2 list-disc space-y-1.5 rounded-lg border border-rule bg-card py-3 pl-8 pr-4">
         <li>Type a <strong class="text-ink">title, author or series</strong>. Spelling mistakes are fine.</li>
-        <li>Put an <strong class="text-ink">exact phrase</strong> in quotes: <code>"the name of the wind"</code>.</li>
-        <li><strong class="text-ink">Narrow to one field</strong>: <code>author: le guin</code>, <code>title: dune</code>, <code>series: discworld</code>,
-          <code>genre: fantasy</code>, <code>desc: dragons</code>; or pick a field in the menu beside the box.</li>
+        <li>Put an <strong class="text-ink">exact phrase</strong> in quotes{#if g.phrase}: {@render ex(g.phrase)}{/if}.</li>
+        <li><strong class="text-ink">Narrow to one field</strong> with <code>author:</code>, <code>title:</code>, <code>series:</code>, <code>genre:</code> or <code>desc:</code>{#if fieldEx.length}, as in
+          {#each fieldEx as e, i (e)}{@render ex(e)}{i < fieldEx.length - 1 ? ', ' : ''}{/each}{/if}; or pick a field in the menu beside the box.</li>
         <li>An <strong class="text-ink">ISBN</strong> (10 or 13 digits, from the back cover) finds that book.</li>
-        <li><code>books like the martian</code> lists similar books; so does <a class="underline underline-offset-2" href="/like">Find more like it</a>.</li>
+        <li>{#if g.like}{@render ex(g.like)} lists similar books{:else}<code>books like</code> and a title lists similar books{/if}; so does <a class="underline underline-offset-2" href="/like">Find more like it</a>.</li>
         <li>Filters for genre, language, format and <strong class="text-ink">available now</strong> appear with the results.</li>
       </ul>
     </details>

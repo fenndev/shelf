@@ -37,6 +37,10 @@ try {
     const chips = [...block.matchAll(/class="chip"[^>]*>([^<]+)</g)].map((m) => m[1].replace(/&amp;/g, '&').trim());
     ok('home page offers "Try" suggestions', chips.length >= 3, JSON.stringify(chips));
     for (const c of chips) { const x = await search({ q: c }); ok(`"Try" chip "${c}" finds books`, x?.total > 0, `total=${x?.total}`); }
+    const help = home.match(/data-testid="search-help"[\s\S]*?<\/details>/)?.[0] || '';
+    const exs = [...help.matchAll(/class="guide-ex[^"]*"[^>]*>([^<]+)</g)].map((m) => m[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&').trim());
+    ok('"How to search" shows examples from this index', exs.length >= 3, JSON.stringify(exs));
+    for (const e of exs) { const x = await search({ q: e }); ok(`guide example ${e} finds books`, x?.items?.length > 0, `total=${x?.total}`); }
   }
 
   /* ---- search */

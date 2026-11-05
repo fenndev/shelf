@@ -694,6 +694,35 @@ export function trySuggestions(n = 6) {
   });
 }
 
+/** The "How to search" guide's examples, picked from the open index and each checked to find books, so the guide never
+ *  shows a search that comes back empty here. Keys: phrase, author, title, series, genre, desc, like; a missing key means no
+ *  working example was found (the guide then words that line without one). Cached until the index changes. */
+export function guideExamples() {
+  fresh();
+  return memo('guide', () => {
+    const total = (query) => { try { return search(new URLSearchParams({ q: query })).total; } catch { return 0; } };
+    const first = (cands, ok = (x) => total(x) > 0) => { for (const c of cands) if (c && ok(c)) return c; return null; };
+    const chips = new Set(trySuggestions().map((t) => t.toLowerCase()));   // show other books than the "Try" row
+    const top = q(`SELECT id, title, author FROM work WHERE twin_of IS NULL AND bundle = 0 AND lang = 'en' ORDER BY pop DESC LIMIT 120`).all()
+      .filter((w) => !chips.has(w.title.toLowerCase()));
+    const lc = (x) => x.toLowerCase().replace(/[“”"]/g, '');
+    const out = {};
+    out.phrase = first(top.filter((w) => w.title.split(/\s+/).length >= 3 && w.title.length <= 28).map((w) => `"${lc(w.title)}"`));
+    out.author = first(q(`SELECT a.name FROM work w JOIN author a ON a.id=w.author_id WHERE a.n >= 3 GROUP BY a.id ORDER BY max(w.pop) DESC LIMIT 30`)
+      .pluck().all().filter((n) => n && n.includes(' ') && !/anonymous|various|staff|editors?/i.test(n)).map((n) => 'author: ' + lc(n.split(/\s+/).pop())));
+    out.title = first(top.filter((w) => /^[A-Za-z]{3,14}$/.test(w.title)).map((w) => 'title: ' + lc(w.title)));
+    out.series = first(q(`SELECT s.name FROM work w JOIN series s ON s.id=w.series_id WHERE s.n >= 3 AND length(s.name) <= 24 GROUP BY s.id
+      ORDER BY max(w.pop) DESC LIMIT 30`).pluck().all().map((n) => 'series: ' + lc(n)));
+    out.genre = first(q(`SELECT name FROM subject WHERE n >= 20 AND length(name) <= 20 ORDER BY n DESC LIMIT 15`).pluck().all()
+      .filter((n) => !/^(fiction|nonfiction|literature)$/i.test(n)).map((n) => 'genre: ' + lc(n)));
+    out.desc = first(['dragons', 'murder', 'wedding', 'pandemic', 'detective', 'magic', 'island'].map((w) => 'desc: ' + w), (x) => total(x) >= 3);
+    out.like = first(top.filter((w) => w.title.length <= 24).map((w) => 'books like ' + lc(w.title)),
+      (x) => { try { return search(new URLSearchParams({ q: x })).items.length > 0; } catch { return false; } });
+    for (const k of Object.keys(out)) if (!out[k]) delete out[k];
+    return out;
+  });
+}
+
 export { COLS_FN as COLS, filterSql };
 
 /** Synchronous startup work, awaited by the server init hook before adapter-node accepts requests. */

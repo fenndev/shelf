@@ -10,10 +10,10 @@
   const allHref = $derived('?' + new URLSearchParams({ ...(data.seed ? { book: data.seed.id } : { q: data.q }), libs: 'all' }));
 </script>
 
-<svelte:head><title>Find more like it — Shelf</title></svelte:head>
+<svelte:head><title>Find More Like It — Shelf</title></svelte:head>
 
 <section class="mx-auto max-w-3xl pt-4">
-  <h1 class="text-3xl font-bold tracking-tight">Find more like it</h1>
+  <h1 class="text-3xl font-bold tracking-tight">Find More Like It</h1>
   <p class="mt-1 text-ink2">Pick a book you loved and see what's like it {scope}.</p>
   <div class="mt-4"><BookPicker bind:value={text} autofocus={!data.seed && !(text || '').trim()} /></div>
 </section>

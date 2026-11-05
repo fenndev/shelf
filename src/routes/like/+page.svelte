@@ -25,12 +25,12 @@
       <div class="text-xs uppercase tracking-[.14em] text-ink2">{data.guessed ? 'Best match for “' + data.q + '”' : 'Because you liked'}</div>
       <a href="/book/{data.seed.id}" class="block truncate text-lg font-semibold hover:text-stamp">{data.seed.title}</a>
       {#if data.seed.author}<div class="truncate text-ink2">{data.seed.author}</div>{/if}
-      {#if data.seed.seriesId}<a href="/series/{data.seed.seriesId}" class="text-xs font-medium text-stamp hover:underline">{seriesLabel(data.seed.series, data.seed.seriesPos)}</a>{/if}
+      {#if data.seed.seriesId}<a href="/series/{data.seed.seriesId}" class="tap-link text-xs font-medium text-stamp hover:underline">{seriesLabel(data.seed.series, data.seed.seriesPos)}</a>{/if}
     </div>
   </section>
   {#if data.guessed && data.alts.length}
     <p class="mx-auto mt-2 max-w-3xl text-xs text-ink2" data-testid="alts">Not the one?
-      {#each data.alts as b, i (b.id)}{i ? ' · ' : ' '}<a class="text-stamp underline" href="/like?book={b.id}">{b.title}{b.author ? ' — ' + b.author : ''}</a>{/each}
+      {#each data.alts as b, i (b.id)}{i ? ' · ' : ' '}<a class="tap-link text-stamp underline" href="/like?book={b.id}">{b.title}{b.author ? ' — ' + b.author : ''}</a>{/each}
     </p>
   {/if}
   <section class="mt-6">

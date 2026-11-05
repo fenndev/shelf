@@ -43,7 +43,7 @@
   </div>
 
   <div class="min-w-0">
-    {#if b.series}<a href={b.seriesId ? `/series/${b.seriesId}` : `/?q=${encodeURIComponent(b.series)}&in=series`} class="text-xs font-semibold uppercase tracking-[.14em] text-stamp hover:underline" title="Series" data-testid="series-link"><span>Series ·</span> {seriesLabel(b.series, b.seriesPos)}</a>{/if}
+    {#if b.series}<a href={b.seriesId ? `/series/${b.seriesId}` : `/?q=${encodeURIComponent(b.series)}&in=series`} class="tap-link text-xs font-semibold uppercase tracking-[.14em] text-stamp hover:underline" title="Series" data-testid="series-link"><span>Series ·</span> {seriesLabel(b.series, b.seriesPos)}</a>{/if}
     <h1 class="mt-1 text-3xl font-bold leading-tight tracking-tight sm:text-4xl" itemprop="name">{b.title}</h1>
     {#if b.subtitle}<p class="mt-1 text-lg text-ink2">{b.subtitle}</p>{/if}
     <p class="mt-2 text-lg">
@@ -84,7 +84,7 @@
       <span class="text-xs font-normal text-ink2">{#if liveState === 'loading'}checking live availability…{:else if liveState === 'ok'}live from Libby{:else}snapshot (live check failed){/if}</span>
     </h2>
     {#if !rows.length}<p class="text-ink2">Not in any indexed library.</p>{/if}
-    {#if !data.mine.length && rows.length}<p class="mb-3 text-sm text-ink2"><a class="font-medium text-stamp underline underline-offset-2" href="/libraries">Choose your libraries</a> to see yours first.</p>{/if}
+    {#if !data.mine.length && rows.length}<p class="mb-3 text-sm text-ink2"><a class="tap-link font-medium text-stamp underline underline-offset-2" href="/libraries">Choose your libraries</a> to see yours first.</p>{/if}
     <ul class="grid gap-2 sm:grid-cols-2">
       {#each rows as r (r.lib)}
         {@const s = status(r)}

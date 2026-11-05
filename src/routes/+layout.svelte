@@ -3,7 +3,13 @@
   import { page } from '$app/state';
   let { children } = $props();
   let dark = $state(false);
-  $effect(() => { dark = document.documentElement.dataset.theme === 'dark'; });
+  $effect(() => {
+    const media = matchMedia('(prefers-color-scheme: dark)');
+    const sync = () => { dark = document.documentElement.dataset.theme ? document.documentElement.dataset.theme === 'dark' : media.matches; };
+    sync();
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  });
   function toggle() {
     dark = !dark;
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
@@ -26,7 +32,7 @@
       {/each}
     </nav>
     <div class="ml-auto flex items-center gap-2">
-      <button onclick={toggle} class="grid h-9 w-9 place-items-center rounded-full border border-rule hover:border-ink" aria-label="Toggle dark mode">
+      <button onclick={toggle} class="grid h-9 w-9 place-items-center rounded-full border border-rule hover:border-ink" aria-label="Toggle dark mode" aria-pressed={dark}>
         {#if dark}<svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
         {:else}<svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/></svg>{/if}
       </button>

@@ -20,18 +20,18 @@
 
 :root {
   --paper: #f2e7cd; --card: #f8f0dd; --ink: #162e38; --ink-2: #4a5d63; --rule: #d9cba9;
-  --stamp: #a8452c; --ok: #2f6b4f; --star: #8a5d00;
+  --stamp: #a8452c; --on-stamp: #fff; --ok: #2f6b4f; --star: #8a5d00;
   --shadow: 0 1px 0 rgba(22, 46, 56, 0.08), 0 8px 24px -12px rgba(22, 46, 56, 0.25);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     --paper: #10232b; --card: #17303a; --ink: #f2e7cd; --ink-2: #a9b6b3; --rule: #2a4550;
-    --stamp: #e07a5c; --ok: #7cc4a0; --star: #e7b54a; --shadow: 0 8px 24px -12px rgba(0, 0, 0, 0.6);
+    --stamp: #e07a5c; --on-stamp: #10232b; --ok: #7cc4a0; --star: #e7b54a; --shadow: 0 8px 24px -12px rgba(0, 0, 0, 0.6);
   }
 }
 :root[data-theme='dark'] {
   --paper: #10232b; --card: #17303a; --ink: #f2e7cd; --ink-2: #a9b6b3; --rule: #2a4550;
-  --stamp: #e07a5c; --ok: #7cc4a0; --star: #e7b54a; --shadow: 0 8px 24px -12px rgba(0, 0, 0, 0.6);
+  --stamp: #e07a5c; --on-stamp: #10232b; --ok: #7cc4a0; --star: #e7b54a; --shadow: 0 8px 24px -12px rgba(0, 0, 0, 0.6);
 }
 
 html { background: var(--paper); color: var(--ink); }
@@ -44,7 +44,7 @@ body { font-family: var(--font-sans); min-height: 100dvh; -webkit-font-smoothing
 .btn:hover { opacity: .88; } .btn:active { transform: translateY(1px); } .btn:disabled { opacity: .45; cursor: default; }
 .btn.ghost { background: transparent; color: var(--ink); border-color: var(--rule); }
 .btn.ghost:hover { border-color: var(--ink); opacity: 1; }
-.btn.stamp { background: var(--stamp); border-color: var(--stamp); color: #fff; }
+.btn.stamp { background: var(--stamp); border-color: var(--stamp); color: var(--on-stamp); }
 .chip { display: inline-flex; align-items: center; gap: .3rem; border: 1px solid var(--rule); border-radius: 999px; padding: .2rem .65rem; min-height: 1.5rem;
   font-size: .78rem; background: var(--card); color: var(--ink); cursor: pointer; transition: border-color .15s, background .15s; white-space: nowrap; }
 .chip:hover { border-color: var(--ink); }
@@ -64,3 +64,7 @@ body { font-family: var(--font-sans); min-height: 100dvh; -webkit-font-smoothing
 /* minimum 24x24 CSS px targets (WCAG 2.5.8): native checkboxes and the text-style toggle buttons ("Show N more", "Read more") */
 input[type='checkbox'] { width: 1.5rem; height: 1.5rem; flex: none; }
 .link-btn { display: inline-flex; align-items: center; min-height: 1.5rem; }
+
+.tap-link { display: inline-flex; align-items: center; min-height: 24px; }
+/* The title link stretches over its card; put keyboard focus on that visible perimeter. */
+[data-testid="book-card"] h3 a:focus-visible::before { outline: 2px solid var(--stamp); outline-offset: 2px; border-radius: 8px; }

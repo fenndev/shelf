@@ -674,52 +674,23 @@ export function homeStats() {
   return memo('stats', () => ({ books: totalBooks(), libraries: indexedLibraries().length, authors: q('SELECT count(*) c FROM author').get().c }));
 }
 
-/** The home page's "Try" chips, built from the open index and each checked with the real search, so every one finds books
- *  here (a hard-coded list pointed at books other indexes do not have). One per feature: a typo, an author, an ISBN, the
- *  author: prefix, a topic, a short title. Cached until the index changes; a feature with no working example is left out. */
-export function trySuggestions() {
+/** The home page's "Try" chips: the index's most popular titles (short, distinct, single books), each checked to find
+ *  itself with the real search. Cached until the index changes. */
+export function trySuggestions(n = 6) {
   fresh();
   return memo('try', () => {
-    const finds = (query, id) => {
-      try {
-        const r = search(new URLSearchParams({ q: query }));
-        return id == null ? r.total > 0 : r.items.some((x) => x.id === id);
-      } catch { return false; }
-    };
-    const first = (cands, ok) => { for (const c of cands) if (c && ok(c)) return c; return null; };
-    const noise = /\b(anonymous|various|unknown|staff|editors?|publishing|press|inc)\b/i;
-    const top = q(`SELECT w.id, w.title, w.author, w.author_id FROM work w WHERE w.lang='en' AND w.twin_of IS NULL
-      ORDER BY w.pop DESC LIMIT 60`).all();
-    const stop = new Set(['the', 'and', 'with', 'from', 'that', 'this', 'your', 'into']);
-    const typo = (title) => {
-      const ws = title.toLowerCase().replace(/[^a-z ]+/g, ' ').split(/\s+/).filter((w) => w.length >= 4 && !stop.has(w)).slice(0, 3);
-      const i = ws.findIndex((w) => w.length >= 5);
-      if (i < 0 || ws.length < 2) return null;
-      const w = ws[i], d = w.search(/(.)\1/);                     // drop one letter of a double (potter -> poter), else a middle one
-      ws[i] = d >= 0 ? w.slice(0, d) + w.slice(d + 1) : w.slice(0, (w.length >> 1)) + w.slice((w.length >> 1) + 1);
-      return ws.join(' ');
-    };
-    const out = [];
-    // natural typos first (a dropped double letter: "poter"), then any
-    const typos = top.map((w) => ({ w, q: typo(w.title) })).filter((c) => c.q);
-    const natural = (c) => /(.)\1/.test(c.w.title.toLowerCase().replace(/[^a-z]/g, ''));
-    const t = first([...typos.filter(natural), ...typos.filter((c) => !natural(c))], (c) => finds(c.q, c.w.id));
-    if (t) out.push(t.q);
-    const authors = q(`SELECT a.id, a.name FROM work w JOIN author a ON a.id=w.author_id WHERE a.n >= 3 GROUP BY a.id
-      ORDER BY max(w.pop) DESC LIMIT 40`).all().filter((a) => a.name && !noise.test(a.name) && a.name.includes(' '));
-    const a1 = first(authors, (a) => finds(a.name.toLowerCase()));
-    if (a1) out.push(a1.name.toLowerCase());
-    const isbn = first(q(`SELECT i.isbn FROM isbn i JOIN work w ON w.id=i.work_id WHERE length(i.isbn)=13 ORDER BY w.pop DESC LIMIT 20`)
-      .pluck().all(), (x) => finds(x));
-    if (isbn) out.push(isbn);
-    const a2 = first(authors.filter((a) => a !== a1).map((a) => 'author: ' + a.name.toLowerCase().split(' ').pop()), (x) => finds(x));
-    if (a2) out.push(a2);
-    const topic = first(['cozy mystery', 'space opera', 'true crime', 'time travel', 'graphic novel', 'historical romance', 'dragons'],
-      (x) => { try { return search(new URLSearchParams({ q: x })).total >= 3; } catch { return false; } });
-    if (topic) out.push(topic);
-    const short = first(top.filter((w) => /^[A-Za-z]{3,12}$/.test(w.title)), (w) => finds(w.title.toLowerCase(), w.id));
-    if (short) out.push(short.title.toLowerCase());
-    return [...new Set(out)];
+    const out = [], seen = new Set();
+    const rows = q(`SELECT id, title FROM work WHERE twin_of IS NULL AND bundle = 0 AND length(title) <= 32
+      ORDER BY pop DESC LIMIT 80`).all();
+    for (const w of rows) {
+      const k = w.title.toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      try { if (!search(new URLSearchParams({ q: w.title })).items.slice(0, 5).some((x) => x.id === w.id)) continue; } catch { continue; }
+      out.push(w.title);
+      if (out.length >= n) break;
+    }
+    return out;
   });
 }
 

@@ -70,7 +70,9 @@ function filterSql(f) {
   const cj = JSON.stringify(f.colls);
   if (f.colls.length) base.push([`b.id IN (SELECT work_id FROM holding WHERE lib_id IN (${ID_LIST}))`, cj]);
   if (f.avail) base.push(f.colls.length ? [`b.id IN (SELECT work_id FROM holding WHERE lib_id IN (${ID_LIST}) AND (always=1 OR avail>0))`, cj]
-    : ['b.id IN (SELECT work_id FROM holding WHERE always=1 OR avail>0)']);
+    // all libraries: EXISTS walks each candidate work's own holdings and stops at the first one free (1.5 s at half the
+    // national size); IN built the set of every available holding in the country first (45 s)
+    : ['EXISTS (SELECT 1 FROM holding h WHERE h.work_id=b.id AND (h.always=1 OR h.avail>0))']);
   if (f.lang.length) base.push([`b.lang IN (${f.lang.map(() => '?').join(',')})`, ...f.lang]);
   if (f.fmt.length) {
     const fm = formats().filter((x) => f.fmt.includes(x.code)).reduce((a, x) => a + 2 ** x.id, 0);

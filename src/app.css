@@ -68,3 +68,6 @@ input[type='checkbox'] { width: 1.5rem; height: 1.5rem; flex: none; }
 .tap-link { display: inline-flex; align-items: center; min-height: 24px; }
 /* The title link stretches over its card; put keyboard focus on that visible perimeter. */
 [data-testid="book-card"] h3 a:focus-visible::before { outline: 2px solid var(--stamp); outline-offset: 2px; border-radius: 8px; }
+
+/* "How to search" examples on the home page */
+details[data-testid="search-help"] code { white-space: nowrap; font-size: .8125rem; padding: .05rem .3rem; border-radius: .25rem; background: var(--rule); color: var(--ink); }

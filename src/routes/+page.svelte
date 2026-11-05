@@ -94,6 +94,20 @@
       {#each tryThese as t (t)}<button class="chip" onclick={() => { p.q = t; run(true); }}>{t}</button>{/each}
     </div>
   {/if}
+  {#if !dirty}
+    <details class="mx-auto mt-3 max-w-xl text-left text-sm text-ink2" data-testid="search-help">
+      <summary class="mx-auto w-fit cursor-pointer text-xs underline underline-offset-2">How to search</summary>
+      <ul class="mt-2 list-disc space-y-1.5 rounded-lg border border-rule bg-card py-3 pl-8 pr-4">
+        <li>Type a <strong class="text-ink">title, author or series</strong>. Spelling mistakes are fine.</li>
+        <li>Put an <strong class="text-ink">exact phrase</strong> in quotes: <code>"the name of the wind"</code>.</li>
+        <li><strong class="text-ink">Narrow to one field</strong>: <code>author: le guin</code>, <code>title: dune</code>, <code>series: discworld</code>,
+          <code>genre: fantasy</code>, <code>desc: dragons</code>; or pick a field in the menu beside the box.</li>
+        <li>An <strong class="text-ink">ISBN</strong> (10 or 13 digits, from the back cover) finds that book.</li>
+        <li><code>books like the martian</code> lists similar books; so does <a class="underline underline-offset-2" href="/like">Find more like it</a>.</li>
+        <li>Filters for genre, language, format and <strong class="text-ink">available now</strong> appear with the results.</li>
+      </ul>
+    </details>
+  {/if}
 </section>
 
 {#if !dirty && facets?.genres}

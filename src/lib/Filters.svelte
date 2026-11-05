@@ -78,7 +78,7 @@
   {#if genres.length > 12}<button class="link-btn mt-1.5 text-xs text-stamp underline-offset-2 hover:underline" onclick={() => (more.genre = !more.genre)}>{more.genre ? 'Show fewer' : `Show ${genres.length - 12} more`}</button>{/if}
 
   {@render head('Tags')}
-  <input type="search" bind:value={tagQ} placeholder="Filter tags…" class="field mb-2 w-full px-2.5 py-1.5 text-xs outline-none" />
+  <input type="search" bind:value={tagQ} placeholder="Filter tags…" aria-label="Filter tags" class="field mb-2 w-full px-2.5 py-1.5 text-xs outline-none" />
   {#each tagGroups as g (g.type)}
     <div class="mb-3">
       <div class="mb-1 text-xs font-medium text-ink2">{g.title}</div>

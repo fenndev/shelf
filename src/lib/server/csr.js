@@ -1,12 +1,14 @@
 /**
  * Compact in-memory work -> (genre | tag) lists and per-work language / formats, used to make facet counts exact for any
- * result-set size. Rebuilt when meta.version changes (the crawler wrote).
+ * result-set size. Rebuilt for each index generation (meta.built_at): everything here (subjects, tags, language, format, the
+ * set of works) changes only with a full build. In-place availability updates and the crawler's live write-back change
+ * meta.version but never these, so they do not trigger a rebuild (contract section 8).
  * Counting a 330k-book result set is a tight typed-array loop (~10 ms), versus a 3M-row SQL join.
  */
 import { q } from './db.js';
 
 let CSR = null;
-const metaVer = () => q("SELECT v FROM meta WHERE k='version'").pluck().get() ?? '0';
+const generation = () => q("SELECT v FROM meta WHERE k='built_at'").pluck().get() ?? q("SELECT v FROM meta WHERE k='version'").pluck().get() ?? '0';
 
 function build(sql, maxBook) {
   const off = new Int32Array(maxBook + 2);
@@ -19,7 +21,7 @@ function build(sql, maxBook) {
 }
 
 export function getCSR() {
-  const v = metaVer();
+  const v = generation();
   if (CSR && CSR.v === v) return CSR;
   const t0 = performance.now();
   const maxBook = q('SELECT max(id) FROM work').pluck().get() || 0;

@@ -38,6 +38,7 @@ try {
   fixture.exec(existsSync(contract) ? readFileSync(contract, 'utf8') : fallback);
   fixture.prepare('INSERT OR REPLACE INTO meta(k,v) VALUES(?,?)').run('schema_version', '2.1');
   fixture.prepare('INSERT OR REPLACE INTO meta(k,v) VALUES(?,?)').run('version', 'unit-fixture');
+  fixture.prepare('INSERT OR REPLACE INTO meta(k,v) VALUES(?,?)').run('built_at', 'gen-1');
   fixture.exec(`INSERT INTO library(id,slug,key,name,norm,kind,parent_id,state,city,zip,lat,lon,indexed,n_works) VALUES
     (1,'cedar','cedar','Cedar Regional Consortium','cedar regional consortium','consortium',NULL,'WA',NULL,NULL,NULL,NULL,1,1),
     (2,'kelso','cedar#2','Cedar Kelso Library','cedar kelso library','public',1,'WA','Kelso','98626',46.14,-122.91,0,0),
@@ -89,7 +90,7 @@ try {
     assert.equal(child.status, 0, child.stderr || child.stdout);
   });
   const { getCSR, tally } = await import('../src/lib/server/csr.js');
-  check('exact facet columns are reused until meta.version changes', () => {
+  check('exact facet columns are reused within one index generation', () => {
     fixture = new Database(file);
     fixture.exec(`UPDATE work SET lang='en', fmt_mask=1;
       INSERT INTO subject(id,name,n) VALUES(1,'Fantasy',2),(2,'History',1);
@@ -103,7 +104,12 @@ try {
     assert.equal(first.langs[first.lang[20]], 'en');
     assert.equal(first.fmt[20], 1);
   });
-  check('facet counts and per-work columns rebuild exactly after a data version change', () => {
+  check('an availability-only write (new meta.version, same generation) keeps the facet columns', () => {
+    const before = getCSR();
+    fixture.prepare("UPDATE meta SET v=? WHERE k='version'").run('unit-fixture-live');
+    assert.equal(getCSR(), before);
+  });
+  check('facet counts and per-work columns rebuild exactly for a new index generation', () => {
     const old = getCSR();
     fixture.transaction(() => {
       fixture.exec(`DELETE FROM work_subject WHERE work_id=20;
@@ -114,10 +120,11 @@ try {
         INSERT INTO work_subject VALUES(40,2);
         INSERT INTO work_tag(work_id,tag_id) VALUES(40,1);`);
       fixture.prepare("UPDATE meta SET v=? WHERE k='version'").run('unit-fixture-2');
+      fixture.prepare("UPDATE meta SET v=? WHERE k='built_at'").run('gen-2');
     })();
     const next = getCSR();
     assert.notEqual(next, old);
-    assert.equal(next.v, 'unit-fixture-2');
+    assert.equal(next.v, 'gen-2');
     assert.equal(next.maxBook, 40);
     const ids = [10,20,30,40];
     const subjects = tally(next.subj, ids, next.maxS), tags = tally(next.tag, ids, next.maxT);

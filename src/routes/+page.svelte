@@ -1,6 +1,6 @@
 <script>
   import { untrack } from 'svelte';
-  import { replaceState, goto } from '$app/navigation';
+  import { replaceState, goto, afterNavigate } from '$app/navigation';
   import { page } from '$app/state';
   import SearchBox from '#lib/SearchBox.svelte';
   import Filters from '#lib/Filters.svelte';
@@ -8,19 +8,42 @@
   import { debounce, params, nf, scopeText } from '#lib/client.js';
 
   let { data } = $props();
-  const f0 = untrack(() => data.result.filters);
-  let p = $state({
-    q: untrack(() => data.result.q), in: untrack(() => data.result.mode) || 'all',
-    sort: untrack(() => page.url.searchParams.get('sort')) || '',
-    libs: untrack(() => page.url.searchParams.get('libs')) || '',
-    avail: f0.avail, lang: [...f0.lang], fmt: [...f0.fmt], genre: [...f0.genre], tag: [...f0.tag],
-    author: f0.author, y1: f0.y1, y2: f0.y2
+  // the search state, from the loaded result and the URL (also on every real navigation, see afterNavigate below)
+  const stateFrom = (r, url) => ({
+    q: r.q, in: r.mode || 'all', sort: url.searchParams.get('sort') || '', libs: url.searchParams.get('libs') || '',
+    avail: r.filters.avail, lang: [...r.filters.lang], fmt: [...r.filters.fmt], genre: [...r.filters.genre], tag: [...r.filters.tag],
+    author: r.filters.author, y1: r.filters.y1, y2: r.filters.y2
   });
+  // the same, read from the URL alone (a shallow history entry: the URL has the search, the loaded data does not)
+  const csv = (v) => (v ? v.split(',').filter(Boolean) : []);
+  const num = (v) => (v ? Number(v) : null);
+  const urlState = (u) => { const g = (k) => u.searchParams.get(k); return {
+    q: g('q') || '', in: g('in') || 'all', sort: g('sort') || '', libs: g('libs') || '', avail: g('avail') === '1',
+    lang: csv(g('lang')), fmt: csv(g('fmt')), genre: csv(g('genre')).map(Number), tag: csv(g('tag')).map(Number),
+    author: num(g('author')), y1: num(g('y1')), y2: num(g('y2'))
+  }; };
+  const sameSearch = (a, b) => params(a).toString() === params(b).toString();
+  let p = $state(untrack(() => stateFrom(data.result, page.url)));
   let res = $state(untrack(() => data.result));
   let items = $state(untrack(() => data.result.items));
   let facets = $state(untrack(() => data.result.facets));
   let pageNo = $state(untrack(() => data.result.page) || 1), loading = $state(false), more = $state(false), err = $state('');
   let drawer = $state(false), box, sentinel = $state(), filterDialog = $state(), doneButton = $state();
+  // Typing a search only replaces the URL (no navigation), so the page keeps its own state. A real navigation to this page
+  // (the logo or "Search" link, back/forward, a link with ?q=) loads new data: take it, or the logo would "do nothing".
+  afterNavigate(({ type }) => {
+    const fromUrl = urlState(new URL(location.href));   // the browser's URL: page.url stays the loaded one on a shallow entry
+    if (type !== 'enter') {
+      ctl?.abort(); seq++;
+      p = stateFrom(data.result, page.url);
+      res = data.result; items = data.result.items; facets = data.result.facets;
+      pageNo = data.result.page || 1; loading = false; more = false; err = ''; drawer = false;
+      box?.close?.();
+    }
+    // Back to a search typed on this page: the history entry's URL has it, but its data is the page it was typed over
+    // (a shallow replaceState entry), so run the URL's search
+    if (!sameSearch(fromUrl, p)) { p = fromUrl; run(true); }
+  });
   const mine = $derived(data.mine);
   const hasQuery = $derived(p.q.trim().length > 0);
   const dirty = $derived(hasQuery || p.genre.length || p.tag.length || p.lang.length || p.fmt.length || p.author || p.avail || p.y1 || p.y2 || p.libs === 'all');

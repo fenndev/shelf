@@ -273,6 +273,23 @@ else {
   let browser = null;
   try { browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, args: ['--no-sandbox'] }); } catch (e) { skip('browser checks', 'no browser: set CHROMIUM=/path/to/chrome (' + e.message.split('\n')[0] + ')'); }
   if (browser) try {
+    { // the logo after a search goes back to the landing page; Back from a book restores the search (shallow history entries)
+      const page = await browser.newPage();
+      const input = page.locator('input[role=combobox]');
+      await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+      await input.pressSequentially('dune', { delay: 30 });
+      await page.waitForFunction(() => /dune/i.test(document.querySelector('[data-testid=count]')?.textContent || ''), null, { timeout: 10000 }).catch(() => {});
+      await page.locator('a[aria-label="Shelf home"]').click(); await page.waitForTimeout(600);
+      ok('logo after a search shows the landing page again', await page.locator('[data-testid=search-help]').isVisible() && (await input.inputValue()) === '');
+      await input.pressSequentially('dune', { delay: 30 });
+      await page.waitForFunction(() => /dune/i.test(document.querySelector('[data-testid=count]')?.textContent || ''), null, { timeout: 10000 }).catch(() => {});
+      const card = page.locator('[data-testid=book-card] a').first();
+      if (await card.count()) {
+        await card.evaluate((a) => a.click()); await page.waitForURL(/\/book\//); await page.goBack(); await page.waitForTimeout(1200);
+        ok('Back from a book restores the search', (await input.inputValue()) === 'dune' && /dune/i.test(await page.locator('[data-testid=count]').textContent()));
+      }
+      await page.close();
+    }
     const ctx = await browser.newContext({ viewport: { width: 375, height: 800 } });
     const page = await ctx.newPage();
     const errs = []; page.on('pageerror', (e) => errs.push(e.message));

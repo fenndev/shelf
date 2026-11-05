@@ -70,4 +70,5 @@ input[type='checkbox'] { width: 1.5rem; height: 1.5rem; flex: none; }
 [data-testid="book-card"] h3 a:focus-visible::before { outline: 2px solid var(--stamp); outline-offset: 2px; border-radius: 8px; }
 
 /* "How to search" examples on the home page */
-details[data-testid="search-help"] code { white-space: nowrap; font-size: .8125rem; padding: .05rem .3rem; border-radius: .25rem; background: var(--rule); color: var(--ink); }
+details[data-testid="search-help"] :is(code, .guide-ex) { white-space: nowrap; font-size: .8125rem; padding: .05rem .3rem; border-radius: .25rem; background: var(--rule); color: var(--ink); }
+details[data-testid="search-help"] .guide-ex { font-family: ui-monospace, monospace; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; min-height: 24px; }

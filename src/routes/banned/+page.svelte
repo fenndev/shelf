@@ -37,7 +37,7 @@
     <li>
       <BookCard book={b} eager={i < 6} />
       <p class="mt-1 px-1 text-xs text-ink2">
-        {#if b.series}<a class="hover:text-ink hover:underline" href="/series/{b.series.id}">{b.series.name} series</a> · {/if}Challenged
+        {#if b.listSeries}<a class="block hover:text-ink hover:underline" href="/series/{b.listSeries.id}">{b.listSeries.name} series</a>{/if}Challenged
         <span class="tabular-nums" title={b.challenged.join(', ')}>{years(b.challenged)}</span>
       </p>
     </li>

@@ -64,7 +64,7 @@ export function bannedBooks(sp) {
   const rows = ids.length ? db().prepare(`SELECT ${COLS()} FROM work b WHERE b.id IN (${ID_LIST})`).all(JSON.stringify(ids)) : [];
   const byId = new Map(cards(rows, f).map((c) => [c.id, c]));
   const items = all.filter((m) => byId.has(m.workId)).map((m) => ({
-    ...byId.get(m.workId), challenged: m.book.years, listTitle: m.book.title, series: m.series
+    ...byId.get(m.workId), challenged: m.book.years, listTitle: m.book.title, listSeries: m.series
   }));
   return { items, total: items.length, totalAll: all.length, listed: list.books.length, scope: f.scope, slugs: f.slugs,
     source: list.source, url: list.url, years: list.years };

@@ -43,6 +43,15 @@ try {
     for (const e of exs) { const x = await search({ q: e }); ok(`guide example ${e} finds books`, x?.items?.length > 0, `total=${x?.total}`); }
   }
 
+  /* ---- banned books: ALA's most challenged books held in the index, one card per book */
+  {
+    const x = await get('/banned?libs=all');
+    const ids = [...x.t.matchAll(/data-testid="banned-list"[\s\S]*?<\/ol>/g)].flatMap((m) => [...m[0].matchAll(/href="\/book\/(\d+)"/g)].map((y) => y[1]));
+    ok('GET /banned → 200 with challenged books', x.s === 200 && ids.length > 0, `(${x.s}, ${ids.length} links)`);
+    const items = (x.t.match(/data-testid="banned-list"[\s\S]*?<\/ol>/)?.[0].match(/<li\b/g) || []).length;
+    ok('/banned shows each book once (the duplicate-{#each}-key crash)', items > 0 && items === new Set(ids).size, `(${items} cards, ${new Set(ids).size} books)`);
+  }
+
   /* ---- search */
   console.log('search');
   let r = await search({ q: 'the name of the wind' });

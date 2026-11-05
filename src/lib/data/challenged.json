@@ -1,0 +1,1245 @@
+{
+ "source": "American Library Association, Top 10 Most Challenged Books lists",
+ "url": "https://www.ala.org/bbooks/frequentlychallengedbooks/top10",
+ "years": "2003-2025 (2003 partial)",
+ "books": [
+  {
+   "title": "The Perks of Being a Wallflower",
+   "author": "Stephen Chbosky",
+   "key": "perks of being a wallflower",
+   "series": false,
+   "alt": [],
+   "years": [
+    2025,
+    2024,
+    2023,
+    2022,
+    2014,
+    2013,
+    2009,
+    2008,
+    2007,
+    2006,
+    2004
+   ],
+   "surname": "chbosky"
+  },
+  {
+   "title": "Looking for Alaska",
+   "author": "John Green",
+   "key": "looking for alaska",
+   "series": false,
+   "alt": [],
+   "years": [
+    2025,
+    2024,
+    2022,
+    2016,
+    2015,
+    2013,
+    2012
+   ],
+   "surname": "green"
+  },
+  {
+   "title": "Gender Queer",
+   "author": "Maia Kobabe",
+   "key": "gender queer",
+   "series": false,
+   "alt": [],
+   "years": [
+    2025,
+    2024,
+    2023,
+    2022,
+    2021
+   ],
+   "surname": "kobabe"
+  },
+  {
+   "title": "Sold",
+   "author": "Patricia McCormick",
+   "key": "sold",
+   "series": false,
+   "alt": [],
+   "years": [
+    2025,
+    2024,
+    2023
+   ],
+   "surname": "mccormick"
+  },
+  {
+   "title": "Tricks",
+   "author": "Ellen Hopkins",
+   "key": "tricks",
+   "series": false,
+   "alt": [],
+   "years": [
+    2025,
+    2024,
+    2023
+   ],
+   "surname": "hopkins"
+  },
+  {
+   "title": "A Clockwork Orange",
+   "author": "Anthony Burgess",
+   "key": "clockwork orange",
+   "series": false,
+   "alt": [],
+   "years": [
+    2025
+   ],
+   "surname": "burgess"
+  },
+  {
+   "title": "A Court of Thorns and Roses",
+   "author": "Sarah J. Maas",
+   "key": "court of thorns and roses",
+   "series": false,
+   "alt": [],
+   "years": [
+    2025
+   ],
+   "surname": "maas"
+  },
+  {
+   "title": "Empire of Storms",
+   "author": "Sarah J. Maas",
+   "key": "empire of storms",
+   "series": false,
+   "alt": [],
+   "years": [
+    2025
+   ],
+   "surname": "maas"
+  },
+  {
+   "title": "Identical",
+   "author": "Ellen Hopkins",
+   "key": "identical",
+   "series": false,
+   "alt": [],
+   "years": [
+    2025
+   ],
+   "surname": "hopkins"
+  },
+  {
+   "title": "Last Night at the Telegraph Club",
+   "author": "Malinda Lo",
+   "key": "last night at the telegraph club",
+   "series": false,
+   "alt": [],
+   "years": [
+    2025
+   ],
+   "surname": "lo"
+  },
+  {
+   "title": "Storm and Fury",
+   "author": "Jennifer L. Armentrout",
+   "key": "storm and fury",
+   "series": false,
+   "alt": [],
+   "years": [
+    2025
+   ],
+   "surname": "armentrout"
+  },
+  {
+   "title": "The Bluest Eye",
+   "author": "Toni Morrison",
+   "key": "bluest eye",
+   "series": false,
+   "alt": [],
+   "years": [
+    2024,
+    2023,
+    2022,
+    2021,
+    2020,
+    2014,
+    2013,
+    2006
+   ],
+   "surname": "morrison"
+  },
+  {
+   "title": "All Boys Aren’t Blue",
+   "author": "George M. Johnson",
+   "key": "all boys aren t blue",
+   "series": false,
+   "alt": [],
+   "years": [
+    2024,
+    2023,
+    2022,
+    2021
+   ],
+   "surname": "johnson"
+  },
+  {
+   "title": "Me and Earl and the Dying Girl",
+   "author": "Jesse Andrews",
+   "key": "me and earl and the dying girl",
+   "series": false,
+   "alt": [],
+   "years": [
+    2024,
+    2023,
+    2022,
+    2021
+   ],
+   "surname": "andrews"
+  },
+  {
+   "title": "Crank",
+   "author": "Ellen Hopkins",
+   "key": "crank",
+   "series": false,
+   "alt": [],
+   "years": [
+    2024,
+    2022,
+    2010
+   ],
+   "surname": "hopkins"
+  },
+  {
+   "title": "Flamer",
+   "author": "Mike Curato",
+   "key": "flamer",
+   "series": false,
+   "alt": [],
+   "years": [
+    2024,
+    2023,
+    2022
+   ],
+   "surname": "curato"
+  },
+  {
+   "title": "This Book is Gay",
+   "author": "Juno Dawson",
+   "key": "this book is gay",
+   "series": false,
+   "alt": [],
+   "years": [
+    2023,
+    2022,
+    2021
+   ],
+   "surname": "dawson"
+  },
+  {
+   "title": "Let’s Talk About It",
+   "author": "Erika Moen and Matthew Nolan",
+   "key": "let s talk about it",
+   "series": false,
+   "alt": [],
+   "years": [
+    2023
+   ],
+   "surname": "moen"
+  },
+  {
+   "title": "The Absolutely True Diary of a Part-Time Indian",
+   "author": "Sherman Alexie",
+   "key": "absolutely true diary of a part time indian",
+   "series": false,
+   "alt": [],
+   "years": [
+    2022,
+    2021,
+    2020,
+    2018,
+    2017,
+    2014,
+    2013,
+    2012,
+    2011,
+    2010
+   ],
+   "surname": "alexie"
+  },
+  {
+   "title": "Lawn Boy",
+   "author": "Jonathan Evison",
+   "key": "lawn boy",
+   "series": false,
+   "alt": [],
+   "years": [
+    2022,
+    2021
+   ],
+   "surname": "evison"
+  },
+  {
+   "title": "Out of Darkness",
+   "author": "Ashley Hope Perez",
+   "key": "out of darkness",
+   "series": false,
+   "alt": [],
+   "years": [
+    2022,
+    2021
+   ],
+   "surname": "perez"
+  },
+  {
+   "title": "A Court of Mist and Fury",
+   "author": "Sarah J. Maas",
+   "key": "court of mist and fury",
+   "series": false,
+   "alt": [],
+   "years": [
+    2022
+   ],
+   "surname": "maas"
+  },
+  {
+   "title": "The Hate U Give",
+   "author": "Angie Thomas",
+   "key": "hate u give",
+   "series": false,
+   "alt": [],
+   "years": [
+    2021,
+    2020,
+    2018,
+    2017
+   ],
+   "surname": "thomas"
+  },
+  {
+   "title": "Beyond Magenta",
+   "author": "Susan Kuklin",
+   "key": "beyond magenta",
+   "series": false,
+   "alt": [],
+   "years": [
+    2021,
+    2019,
+    2015
+   ],
+   "surname": "kuklin"
+  },
+  {
+   "title": "Melissa",
+   "author": "Alex Gino",
+   "key": "melissa",
+   "series": false,
+   "alt": [
+    "george"
+   ],
+   "years": [
+    2020,
+    2019,
+    2018,
+    2017,
+    2016
+   ],
+   "surname": "gino"
+  },
+  {
+   "title": "To Kill a Mockingbird",
+   "author": "Harper Lee",
+   "key": "to kill a mockingbird",
+   "series": false,
+   "alt": [],
+   "years": [
+    2020,
+    2017,
+    2011,
+    2009
+   ],
+   "surname": "lee"
+  },
+  {
+   "title": "Of Mice and Men",
+   "author": "John Steinbeck",
+   "key": "of mice and men",
+   "series": false,
+   "alt": [],
+   "years": [
+    2020,
+    2004,
+    2003
+   ],
+   "surname": "steinbeck"
+  },
+  {
+   "title": "All American Boys",
+   "author": "Jason Reynolds and Brendan Kiely",
+   "key": "all american boys",
+   "series": false,
+   "alt": [],
+   "years": [
+    2020
+   ],
+   "surname": "reynolds"
+  },
+  {
+   "title": "Something Happened in Our Town: A Child’s Story About Racial Injustice",
+   "author": "Marianne Celano, Marietta Collins, and Ann Hazzard",
+   "key": "something happened in our town",
+   "series": false,
+   "alt": [],
+   "years": [
+    2020
+   ],
+   "surname": "celano",
+   "sub": "child"
+  },
+  {
+   "title": "Speak",
+   "author": "Laurie Halse Anderson",
+   "key": "speak",
+   "series": false,
+   "alt": [],
+   "years": [
+    2020
+   ],
+   "surname": "anderson"
+  },
+  {
+   "title": "Stamped: Racism, Antiracism, and You",
+   "author": "Ibram X. Kendi and Jason Reynolds",
+   "key": "stamped",
+   "series": false,
+   "alt": [],
+   "years": [
+    2020
+   ],
+   "surname": "kendi",
+   "sub": "racism"
+  },
+  {
+   "title": "And Tango Makes Three",
+   "author": "Peter Parnell and Justin Richardson",
+   "key": "and tango makes three",
+   "series": false,
+   "alt": [],
+   "years": [
+    2019,
+    2017,
+    2014,
+    2012,
+    2010,
+    2009,
+    2008,
+    2007,
+    2006
+   ],
+   "surname": "parnell"
+  },
+  {
+   "title": "Drama",
+   "author": "Raina Telgemeier",
+   "key": "drama",
+   "series": false,
+   "alt": [],
+   "years": [
+    2019,
+    2018,
+    2017,
+    2016,
+    2014
+   ],
+   "surname": "telgemeier"
+  },
+  {
+   "title": "I Am Jazz",
+   "author": "Jessica Herthel and Jazz Jennings",
+   "key": "i am jazz",
+   "series": false,
+   "alt": [],
+   "years": [
+    2019,
+    2017,
+    2016,
+    2015
+   ],
+   "surname": "herthel"
+  },
+  {
+   "title": "A Day in the Life of Marlon Bundo",
+   "author": "Jill Twiss",
+   "key": "day in the life of marlon bundo",
+   "series": false,
+   "alt": [],
+   "years": [
+    2019,
+    2018
+   ],
+   "surname": "twiss"
+  },
+  {
+   "title": "Harry Potter",
+   "author": "J. K. Rowling",
+   "key": "harry potter",
+   "series": true,
+   "alt": [],
+   "years": [
+    2019,
+    2003
+   ],
+   "surname": "rowling"
+  },
+  {
+   "title": "Sex is a Funny Word",
+   "author": "Cory Silverberg",
+   "key": "sex is a funny word",
+   "series": false,
+   "alt": [],
+   "years": [
+    2019,
+    2017
+   ],
+   "surname": "silverberg"
+  },
+  {
+   "title": "Prince & Knight",
+   "author": "Daniel Haack",
+   "key": "prince knight",
+   "series": false,
+   "alt": [],
+   "years": [
+    2019
+   ],
+   "surname": "haack"
+  },
+  {
+   "title": "The Handmaid’s Tale",
+   "author": "Margaret Atwood",
+   "key": "handmaid s tale",
+   "series": false,
+   "alt": [],
+   "years": [
+    2019
+   ],
+   "surname": "atwood"
+  },
+  {
+   "title": "Captain Underpants",
+   "author": "Dav Pilkey",
+   "key": "captain underpants",
+   "series": true,
+   "alt": [],
+   "years": [
+    2018,
+    2013,
+    2012,
+    2005,
+    2004
+   ],
+   "surname": "pilkey"
+  },
+  {
+   "title": "Thirteen Reasons Why",
+   "author": "Jay Asher",
+   "key": "thirteen reasons why",
+   "series": false,
+   "alt": [],
+   "years": [
+    2018,
+    2017,
+    2012
+   ],
+   "surname": "asher"
+  },
+  {
+   "title": "Two Boys Kissing",
+   "author": "David Levithan",
+   "key": "two boys kissing",
+   "series": false,
+   "alt": [],
+   "years": [
+    2018,
+    2016,
+    2015
+   ],
+   "surname": "levithan"
+  },
+  {
+   "title": "This One Summer",
+   "author": "Mariko Tamaki",
+   "key": "this one summer",
+   "series": false,
+   "alt": [],
+   "years": [
+    2018,
+    2016
+   ],
+   "surname": "tamaki"
+  },
+  {
+   "title": "Skippyjon Jones",
+   "author": "Judy Schachner",
+   "key": "skippyjon jones",
+   "series": true,
+   "alt": [],
+   "years": [
+    2018
+   ],
+   "surname": "schachner"
+  },
+  {
+   "title": "This Day in June",
+   "author": "Gayle E. Pitman",
+   "key": "this day in june",
+   "series": false,
+   "alt": [],
+   "years": [
+    2018
+   ],
+   "surname": "pitman"
+  },
+  {
+   "title": "The Kite Runner",
+   "author": "Khaled Hosseini",
+   "key": "kite runner",
+   "series": false,
+   "alt": [],
+   "years": [
+    2017,
+    2014,
+    2012,
+    2008
+   ],
+   "surname": "hosseini"
+  },
+  {
+   "title": "Big Hard Sex Criminals",
+   "author": "Matt Fraction",
+   "key": "big hard sex criminals",
+   "series": false,
+   "alt": [],
+   "years": [
+    2016
+   ],
+   "surname": "fraction"
+  },
+  {
+   "title": "Eleanor & Park",
+   "author": "Rainbow Rowell",
+   "key": "eleanor park",
+   "series": false,
+   "alt": [],
+   "years": [
+    2016
+   ],
+   "surname": "rowell"
+  },
+  {
+   "title": "Little Bill",
+   "author": "Bill Cosby",
+   "key": "little bill",
+   "series": true,
+   "alt": [],
+   "years": [
+    2016
+   ],
+   "surname": "cosby"
+  },
+  {
+   "title": "Make Something Up: Stories You Can't Unread",
+   "author": "Chuck Palahniuk",
+   "key": "make something up",
+   "series": false,
+   "alt": [],
+   "years": [
+    2016
+   ],
+   "surname": "palahniuk",
+   "sub": "stories"
+  },
+  {
+   "title": "Fifty Shades of Grey",
+   "author": "E. L. James",
+   "key": "fifty shades of grey",
+   "series": false,
+   "alt": [],
+   "years": [
+    2015,
+    2013,
+    2012
+   ],
+   "surname": "james"
+  },
+  {
+   "title": "Fun Home",
+   "author": "Alison Bechdel",
+   "key": "fun home",
+   "series": false,
+   "alt": [],
+   "years": [
+    2015
+   ],
+   "surname": "bechdel"
+  },
+  {
+   "title": "Habibi",
+   "author": "Craig Thompson",
+   "key": "habibi",
+   "series": false,
+   "alt": [],
+   "years": [
+    2015
+   ],
+   "surname": "thompson"
+  },
+  {
+   "title": "Nasreen's Secret School: A True Story from Afghanistan",
+   "author": "Jeanette Winter",
+   "key": "nasreen s secret school",
+   "series": false,
+   "alt": [],
+   "years": [
+    2015
+   ],
+   "surname": "winter",
+   "sub": "true"
+  },
+  {
+   "title": "The Curious Incident of the Dog in the Night-Time",
+   "author": "Mark Haddon",
+   "key": "curious incident of the dog in the night time",
+   "series": false,
+   "alt": [],
+   "years": [
+    2015
+   ],
+   "surname": "haddon"
+  },
+  {
+   "title": "It's Perfectly Normal",
+   "author": "Robie Harris",
+   "key": "it s perfectly normal",
+   "series": false,
+   "alt": [],
+   "years": [
+    2014,
+    2007,
+    2005,
+    2003
+   ],
+   "surname": "harris"
+  },
+  {
+   "title": "A Stolen Life",
+   "author": "Jaycee Dugard",
+   "key": "stolen life",
+   "series": false,
+   "alt": [],
+   "years": [
+    2014
+   ],
+   "surname": "dugard"
+  },
+  {
+   "title": "Persepolis",
+   "author": "Marjane Satrapi",
+   "key": "persepolis",
+   "series": false,
+   "alt": [],
+   "years": [
+    2014
+   ],
+   "surname": "satrapi"
+  },
+  {
+   "title": "Saga",
+   "author": "Brian Vaughan and Fiona Staples",
+   "key": "saga",
+   "series": false,
+   "alt": [],
+   "years": [
+    2014
+   ],
+   "surname": "vaughan"
+  },
+  {
+   "title": "The Hunger Games",
+   "author": "Suzanne Collins",
+   "key": "hunger games",
+   "series": true,
+   "alt": [],
+   "years": [
+    2013,
+    2011,
+    2010
+   ],
+   "surname": "collins"
+  },
+  {
+   "title": "Bless Me Ultima",
+   "author": "Rudolfo Anaya",
+   "key": "bless me ultima",
+   "series": false,
+   "alt": [],
+   "years": [
+    2013,
+    2008
+   ],
+   "surname": "anaya"
+  },
+  {
+   "title": "A Bad Boy Can Be Good for A Girl",
+   "author": "Tanya Lee Stone",
+   "key": "bad boy can be good for a girl",
+   "series": false,
+   "alt": [],
+   "years": [
+    2013
+   ],
+   "surname": "stone"
+  },
+  {
+   "title": "Bone",
+   "author": "Jeff Smith",
+   "key": "bone",
+   "series": true,
+   "alt": [],
+   "years": [
+    2013
+   ],
+   "surname": "smith"
+  },
+  {
+   "title": "Scary Stories",
+   "author": "Alvin Schwartz",
+   "key": "scary stories",
+   "series": true,
+   "alt": [],
+   "years": [
+    2012,
+    2008,
+    2006
+   ],
+   "surname": "schwartz"
+  },
+  {
+   "title": "Beloved",
+   "author": "Toni Morrison",
+   "key": "beloved",
+   "series": false,
+   "alt": [],
+   "years": [
+    2012,
+    2006
+   ],
+   "surname": "morrison"
+  },
+  {
+   "title": "The Glass Castle",
+   "author": "Jeanette Walls",
+   "key": "glass castle",
+   "series": false,
+   "alt": [],
+   "years": [
+    2012
+   ],
+   "surname": "walls"
+  },
+  {
+   "title": "What My Mother Doesn't Know",
+   "author": "Sonya Sones",
+   "key": "what my mother doesn t know",
+   "series": false,
+   "alt": [],
+   "years": [
+    2011,
+    2010,
+    2005,
+    2004
+   ],
+   "surname": "sones"
+  },
+  {
+   "title": "ttyl",
+   "author": "Lauren Myracle",
+   "key": "ttyl",
+   "series": true,
+   "alt": [],
+   "years": [
+    2011,
+    2009,
+    2008,
+    2007
+   ],
+   "surname": "myracle"
+  },
+  {
+   "title": "Alice",
+   "author": "Phyllis Reynolds Naylor",
+   "key": "alice",
+   "series": true,
+   "alt": [],
+   "years": [
+    2011,
+    2006,
+    2003
+   ],
+   "surname": "naylor"
+  },
+  {
+   "title": "Gossip Girl",
+   "author": "Cecily Von Ziegesar",
+   "key": "gossip girl",
+   "series": true,
+   "alt": [],
+   "years": [
+    2011,
+    2008,
+    2006
+   ],
+   "surname": "ziegesar"
+  },
+  {
+   "title": "Brave New World",
+   "author": "Aldous Huxley",
+   "key": "brave new world",
+   "series": false,
+   "alt": [],
+   "years": [
+    2011,
+    2010
+   ],
+   "surname": "huxley"
+  },
+  {
+   "title": "My Mom's Having A Baby! A Kid's Month-by-Month Guide to Pregnancy",
+   "author": "Dori Hillestad Butler",
+   "key": "my mom s having a baby a kid s month by month guide to pregnancy",
+   "series": false,
+   "alt": [],
+   "years": [
+    2011
+   ],
+   "surname": "butler"
+  },
+  {
+   "title": "The Color of Earth",
+   "author": "Kim Dong Hwa",
+   "key": "color of earth",
+   "series": true,
+   "alt": [],
+   "years": [
+    2011
+   ],
+   "surname": "hwa"
+  },
+  {
+   "title": "Twilight",
+   "author": "Stephenie Meyer",
+   "key": "twilight",
+   "series": true,
+   "alt": [],
+   "years": [
+    2010,
+    2009
+   ],
+   "surname": "meyer"
+  },
+  {
+   "title": "Lush",
+   "author": "Natasha Friend",
+   "key": "lush",
+   "series": false,
+   "alt": [],
+   "years": [
+    2010
+   ],
+   "surname": "friend"
+  },
+  {
+   "title": "Nickel and Dimed",
+   "author": "Barbara Ehrenreich",
+   "key": "nickel and dimed",
+   "series": false,
+   "alt": [],
+   "years": [
+    2010
+   ],
+   "surname": "ehrenreich"
+  },
+  {
+   "title": "Revolutionary Voices",
+   "author": "Amy Sonnie",
+   "key": "revolutionary voices",
+   "series": false,
+   "alt": [],
+   "years": [
+    2010
+   ],
+   "surname": "sonnie"
+  },
+  {
+   "title": "The Chocolate War",
+   "author": "Robert Cormier",
+   "key": "chocolate war",
+   "series": false,
+   "alt": [],
+   "years": [
+    2009,
+    2007,
+    2006,
+    2005,
+    2004
+   ],
+   "surname": "cormier"
+  },
+  {
+   "title": "The Catcher in the Rye",
+   "author": "J.D. Salinger",
+   "key": "catcher in the rye",
+   "series": false,
+   "alt": [],
+   "years": [
+    2009,
+    2005
+   ],
+   "surname": "salinger"
+  },
+  {
+   "title": "The Color Purple",
+   "author": "Alice Walker",
+   "key": "color purple",
+   "series": false,
+   "alt": [],
+   "years": [
+    2009,
+    2007
+   ],
+   "surname": "walker"
+  },
+  {
+   "title": "The Earth, My Butt, and Other Big Round Things",
+   "author": "Carolyn Mackler",
+   "key": "earth my butt and other big round things",
+   "series": false,
+   "alt": [],
+   "years": [
+    2009,
+    2006
+   ],
+   "surname": "mackler"
+  },
+  {
+   "title": "My Sister's Keeper",
+   "author": "Jodi Picoult",
+   "key": "my sister s keeper",
+   "series": false,
+   "alt": [],
+   "years": [
+    2009
+   ],
+   "surname": "picoult"
+  },
+  {
+   "title": "Flashcards of My Life",
+   "author": "Charise Mericle Harper",
+   "key": "flashcards of my life",
+   "series": false,
+   "alt": [],
+   "years": [
+    2008
+   ],
+   "surname": "harper"
+  },
+  {
+   "title": "His Dark Materials",
+   "author": "Philip Pullman",
+   "key": "his dark materials",
+   "series": true,
+   "alt": [],
+   "years": [
+    2008
+   ],
+   "surname": "pullman"
+  },
+  {
+   "title": "Uncle Bobby's Wedding",
+   "author": "Sarah S. Brannen",
+   "key": "uncle bobby s wedding",
+   "series": false,
+   "alt": [],
+   "years": [
+    2008
+   ],
+   "surname": "brannen"
+  },
+  {
+   "title": "I Know Why the Caged Bird Sings",
+   "author": "Maya Angelou",
+   "key": "i know why the caged bird sings",
+   "series": false,
+   "alt": [],
+   "years": [
+    2007,
+    2004
+   ],
+   "surname": "angelou"
+  },
+  {
+   "title": "Olive's Ocean",
+   "author": "Kevin Henkes",
+   "key": "olive s ocean",
+   "series": false,
+   "alt": [],
+   "years": [
+    2007
+   ],
+   "surname": "henkes"
+  },
+  {
+   "title": "The Adventures of Huckleberry Finn",
+   "author": "Mark Twain",
+   "key": "adventures of huckleberry finn",
+   "series": false,
+   "alt": [],
+   "years": [
+    2007
+   ],
+   "surname": "twain"
+  },
+  {
+   "title": "The Golden Compass",
+   "author": "Philip Pullman",
+   "key": "golden compass",
+   "series": false,
+   "alt": [],
+   "years": [
+    2007
+   ],
+   "surname": "pullman"
+  },
+  {
+   "title": "Athletic Shorts",
+   "author": "Chris Crutcher",
+   "key": "athletic shorts",
+   "series": false,
+   "alt": [],
+   "years": [
+    2006
+   ],
+   "surname": "crutcher"
+  },
+  {
+   "title": "Crazy Lady!",
+   "author": "Jane Leslie Conly",
+   "key": "crazy lady",
+   "series": false,
+   "alt": [],
+   "years": [
+    2005
+   ],
+   "surname": "conly"
+  },
+  {
+   "title": "Detour for Emmy",
+   "author": "Marilyn Reynolds",
+   "key": "detour for emmy",
+   "series": false,
+   "alt": [],
+   "years": [
+    2005
+   ],
+   "surname": "reynolds"
+  },
+  {
+   "title": "Forever",
+   "author": "Judy Blume",
+   "key": "forever",
+   "series": false,
+   "alt": [],
+   "years": [
+    2005
+   ],
+   "surname": "blume"
+  },
+  {
+   "title": "It's So Amazing! A Book about Eggs, Sperm, Birth, Babies, and Families",
+   "author": "Robie H. Harris",
+   "key": "it s so amazing a book about eggs sperm birth babies and families",
+   "series": false,
+   "alt": [],
+   "years": [
+    2005
+   ],
+   "surname": "harris"
+  },
+  {
+   "title": "Whale Talk",
+   "author": "Chris Crutcher",
+   "key": "whale talk",
+   "series": false,
+   "alt": [],
+   "years": [
+    2005
+   ],
+   "surname": "crutcher"
+  },
+  {
+   "title": "Arming America: The Origins of a National Gun Culture",
+   "author": "Michael A. Bellesiles",
+   "key": "arming america",
+   "series": false,
+   "alt": [],
+   "years": [
+    2004,
+    2003
+   ],
+   "surname": "bellesiles",
+   "sub": "origins"
+  },
+  {
+   "title": "Fallen Angels",
+   "author": "Walter Dean Myers",
+   "key": "fallen angels",
+   "series": false,
+   "alt": [],
+   "years": [
+    2004,
+    2003
+   ],
+   "surname": "myers"
+  },
+  {
+   "title": "In the Night Kitchen",
+   "author": "Maurice Sendak",
+   "key": "in the night kitchen",
+   "series": false,
+   "alt": [],
+   "years": [
+    2004
+   ],
+   "surname": "sendak"
+  },
+  {
+   "title": "King & King",
+   "author": "Linda deHaan",
+   "key": "king king",
+   "series": false,
+   "alt": [],
+   "years": [
+    2004
+   ],
+   "surname": "dehaan"
+  },
+  {
+   "title": "Go Ask Alice",
+   "author": "Anonymous",
+   "key": "go ask alice",
+   "series": false,
+   "alt": [],
+   "years": [
+    2003
+   ],
+   "surname": ""
+  }
+ ]
+}

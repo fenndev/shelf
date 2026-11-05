@@ -73,7 +73,7 @@
   const viaNote = $derived({ fuzzy: 'Fuzzy match', 'fts+fuzzy': 'Fuzzy match', isbn: 'ISBN lookup', description: 'Matched in descriptions' }[res.via]);
   const nFilters = $derived(p.genre.length + p.tag.length + p.lang.length + p.fmt.length + (p.avail ? 1 : 0) + (p.author ? 1 : 0) + (p.y1 ? 1 : 0) + (p.y2 ? 1 : 0));
   const scopeLabel = $derived(scopeText(res.filters));
-  const tryThese = ['harry poter sorcerer', 'brandon sanderson', '9780316769488', 'author: le guin', 'cozy mystery', 'dune'];
+  const tryThese = $derived(data.tryThese || []);   // built from this index and checked to find books (search.js trySuggestions)
 </script>
 
 <svelte:head><title>{p.q ? p.q + ' — Shelf' : 'Shelf — ebook search at your library'}</title></svelte:head>
@@ -88,8 +88,8 @@
   <div class="{dirty ? '' : 'mt-5'} text-left">
     <SearchBox bind:this={box} bind:value={p.q} bind:mode={p.in} oninput={typed} onsubmit={change} onpick={pickSug} />
   </div>
-  {#if !dirty}
-    <div class="mt-3 flex flex-wrap items-center justify-center gap-2 text-xs text-ink2">
+  {#if !dirty && tryThese.length}
+    <div class="mt-3 flex flex-wrap items-center justify-center gap-2 text-xs text-ink2" data-testid="try-these">
       <span>Try</span>
       {#each tryThese as t (t)}<button class="chip" onclick={() => { p.q = t; run(true); }}>{t}</button>{/each}
     </div>

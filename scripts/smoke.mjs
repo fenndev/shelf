@@ -282,6 +282,59 @@ else {
       ok('N15: "Read more" is at least 24x24 px', t.length === 0, JSON.stringify(t));
       await ctx2.close();
     }
+    // Task 012: system theme, accent contrast, keyboard modal focus and isolated link hit areas.
+    {
+      const audit = await browser.newContext({ viewport: { width: 375, height: 812 }, colorScheme: 'dark' });
+      const p = await audit.newPage();
+      p.on('pageerror', (e) => errs.push(e.message));
+      const book = (await (await fetch(BASE + '/api/search?q=the+hobbit&libs=all&per=1')).json()).items[0];
+      await p.goto(BASE + '/book/' + book.id); await p.waitForLoadState('networkidle');
+      const theme = p.getByRole('button', { name: 'Toggle dark mode' });
+      ok('012: system dark preference initializes the theme toggle', await theme.getAttribute('aria-pressed') === 'true');
+      const contrast = () => p.locator('.btn.stamp').first().evaluate((el) => {
+        const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        const rgb = (color) => { ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = color; ctx.fillRect(0, 0, 1, 1); return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+        const lum = (color) => rgb(color).map((n) => { n /= 255; return n <= .04045 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4; }).reduce((s, n, i) => s + n * [.2126, .7152, .0722][i], 0);
+        const s = getComputedStyle(el), a = lum(s.color), b = lum(s.backgroundColor);
+        return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+      });
+      let ratio = await contrast();
+      ok('012: dark accent button text has at least 4.5:1 contrast', ratio >= 4.5, String(ratio));
+      await theme.click();
+      ok('012: one click leaves system dark mode', await theme.getAttribute('aria-pressed') === 'false' && await p.locator('html').getAttribute('data-theme') === 'light');
+      ratio = await contrast();
+      ok('012: light accent button text retains at least 4.5:1 contrast', ratio >= 4.5, String(ratio));
+      for (const path of ['/', '/book/' + book.id, '/like?q=dune']) {
+        await p.goto(BASE + path); await p.waitForLoadState('networkidle');
+        const small = await p.locator('.tap-link').evaluateAll((els) => els.filter((el) => { const r = el.getBoundingClientRect(); return r.width < 24 || r.height < 24; }).map((el) => el.textContent));
+        ok(`012: isolated route links have 24px targets on ${path}`, small.length === 0, JSON.stringify(small));
+      }
+      await p.goto(BASE + '/?q=dune'); await p.waitForLoadState('networkidle');
+      const open = p.getByRole('button', { name: /^Filters/ });
+      await open.focus(); await open.press('Enter');
+      const modal = p.getByRole('dialog', { name: 'Filters' });
+      await modal.waitFor({ state: 'visible' });
+      ok('012: filters open as a named modal with focus on Done', await modal.evaluate((el) => el.matches(':modal') && document.activeElement?.textContent.startsWith('Done')));
+      // Native dialogs may tab into browser chrome; the body is then active while the document has no focus.
+      let contained = true;
+      for (let i = 0; i < 70; i++) {
+        await p.keyboard.press('Shift+Tab');
+        contained &&= await modal.evaluate((el) => el.contains(document.activeElement) || (!document.hasFocus() && document.activeElement === document.body && el.matches(':modal')));
+      }
+      // Also traverse forward across the end, rather than only alternating between two controls.
+      for (let i = 0; i < 70; i++) { await p.keyboard.press('Tab'); contained &&= await modal.evaluate((el) => el.contains(document.activeElement) || (!document.hasFocus() && document.activeElement === document.body && el.matches(':modal'))); }
+      ok('012: forward and reverse Tab stay inside the filter modal', contained);
+      await p.keyboard.press('Escape'); await modal.waitFor({ state: 'hidden' });
+      ok('012: Escape closes filters and restores focus to the opener', await open.evaluate((el) => el === document.activeElement));
+      const title = p.locator('[data-testid="book-card"] h3 a').first();
+      await title.focus();
+      ok('012: card title focus outlines the full card outside its clamped heading', await title.evaluate((el) => {
+        const s = getComputedStyle(el, '::before');
+        return el.matches(':focus-visible') && s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) >= 2 && s.position === 'absolute' && s.top === '0px' && s.bottom === '0px';
+      }));
+      await audit.close();
+    }
     ok('no uncaught page errors', errs.length === 0, errs.join('; '));
   } catch (e) { failN++; console.log('  ✗ browser error:', e.message); }
   await browser?.close();

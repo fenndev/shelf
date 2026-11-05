@@ -342,6 +342,27 @@ else {
       }));
       await audit.close();
     }
+    // Task 014: the tag filter has a persistent accessible name in both placements, and still filters.
+    {
+      const labelCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      const p = await labelCtx.newPage();
+      p.on('pageerror', (e) => errs.push(e.message));
+      for (const mobile of [false, true]) {
+        await p.setViewportSize({ width: mobile ? 375 : 1280, height: 812 });
+        await p.goto(BASE + '/?q=dune'); await p.waitForLoadState('networkidle');
+        if (mobile) await p.getByRole('button', { name: /^Filters/ }).click();
+        const panel = mobile ? p.getByRole('dialog', { name: 'Filters' }) : p.locator('aside');
+        const filter = panel.getByRole('searchbox', { name: 'Filter tags', exact: true });
+        ok(`014: ${mobile ? 'mobile dialog' : 'desktop sidebar'} tag filter has an accessible name`, await filter.count() === 1 && await filter.isVisible());
+        const tags = panel.locator('button.chip').filter({ hasText: /./ });
+        const before = await tags.count();
+        await filter.fill('zzznomatchingtag');
+        ok(`014: ${mobile ? 'mobile' : 'desktop'} tag filtering narrows the visible tag choices`, await tags.count() < before);
+        await filter.fill('');
+        ok(`014: ${mobile ? 'mobile' : 'desktop'} clearing tag search restores its choices`, await tags.count() === before);
+      }
+      await labelCtx.close();
+    }
     ok('no uncaught page errors', errs.length === 0, errs.join('; '));
   } catch (e) { failN++; console.log('  ✗ browser error:', e.message); }
   await browser?.close();

@@ -37,13 +37,16 @@
       const r = await (await fetch('/api/search?' + qs, { signal: ctl.signal })).json();
       if (my !== seq) return;
       res = r; err = '';
-      if (reset) items = r.items; else { const seen = new Set(items.map((x) => x.id)); items = [...items, ...r.items.filter((x) => !seen.has(x.id))]; }
+      if (reset) { items = r.items; closeSug(); }   // results are in: soon close the suggestions, which would cover them and Filters
+      else { const seen = new Set(items.map((x) => x.id)); items = [...items, ...r.items.filter((x) => !seen.has(x.id))]; }
       if (r.facets) facets = r.facets;
       if (reset) { const s = u.toString(); replaceState(s ? '?' + s : page.url.pathname, page.state); }
     } catch (e) { if (e.name !== 'AbortError') err = 'Search failed — ' + e.message; }
     finally { if (my === seq) { loading = false; more = false; } }
   }
   const typed = debounce(() => run(true), 140);
+  // a moment after typing stops and results are in (long enough to pick a suggestion), the suggestions list closes; typing reopens it
+  const closeSug = debounce(() => box?.close(), 1200);
   const change = () => run(true);
   function reset() { p.q = ''; p.in = 'all'; p.genre = []; p.tag = []; p.lang = []; p.fmt = []; p.author = null; p.avail = false; p.y1 = p.y2 = null; p.libs = ''; p.sort = ''; run(true); }
   function pickSug(it) {

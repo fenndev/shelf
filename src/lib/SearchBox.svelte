@@ -30,6 +30,8 @@
   }
   $effect(() => { if (autofocus) input?.focus(); });
   export function focus() { input?.focus(); }
+  /** close the suggestions (the page calls this when results arrive, so the list does not cover them) */
+  export function close() { open = false; hi = -1; }
 </script>
 
 <div class="relative">

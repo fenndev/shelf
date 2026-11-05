@@ -15,7 +15,11 @@ export function handleError({ kind, error }) {
   return { message: 'Something went wrong.' };
 }
 
-// Build the facet columns right after start, and again shortly after the crawler publishes (a no-op while nothing changed),
-// so the first visitor after an update doesn't pay for it.
-setTimeout(() => warmFacets(), 50);
-setInterval(() => warmFacets(), 15000).unref();
+// adapter-node awaits SvelteKit init before listening. Pay the synchronous build in this explicit readiness phase,
+// rather than a 50-ms timer that can stall requests already in flight. After crawler writes, facets rebuild on demand
+// through getCSR/meta.version and the normal search cache invalidation; no background timer starts an unannounced scan.
+export function init() {
+  const start = performance.now();
+  const ready = warmFacets();
+  console.info(`[shelf] facet readiness: ${ready ? 'ready' : 'unavailable'} in ${Math.round(performance.now() - start)} ms`);
+}

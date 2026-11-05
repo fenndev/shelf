@@ -676,7 +676,8 @@ export function homeStats() {
 
 export { COLS_FN as COLS, filterSql };
 
-/** build the in-memory facet columns and the default-scope facets right after start-up so the first library-filter request is fast */
+/** Synchronous startup work, awaited by the server init hook before adapter-node accepts requests. */
 export function warmFacets() {
-  try { fresh(); getCSR(); search(new URLSearchParams()); } catch (e) { console.error('warmFacets', e.body?.message ?? e.message); }
+  try { fresh(); getCSR(); search(new URLSearchParams()); return true; }
+  catch (e) { console.error('warmFacets', e.body?.message ?? e.message); return false; }
 }

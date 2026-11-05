@@ -3,6 +3,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 // Prefer the shared contract when the two repos are checked out side by side.
 // The small fallback keeps this suite usable in a standalone Shelf checkout.
@@ -13,7 +15,11 @@ CREATE TABLE library(
   id INTEGER PRIMARY KEY, slug TEXT UNIQUE, key TEXT, name TEXT, norm TEXT,
   kind TEXT, parent_id INTEGER, state TEXT, city TEXT, zip TEXT, lat REAL, lon REAL,
   indexed INTEGER, n_works INTEGER, crawled_at TEXT, avail_at TEXT, home TEXT);
-CREATE TABLE work(id INTEGER PRIMARY KEY, edition_id INTEGER NOT NULL, title TEXT NOT NULL, family_id INTEGER NOT NULL);
+CREATE TABLE work(id INTEGER PRIMARY KEY, edition_id INTEGER NOT NULL, title TEXT NOT NULL, family_id INTEGER NOT NULL, lang TEXT, fmt_mask INTEGER DEFAULT 0);
+CREATE TABLE subject(id INTEGER PRIMARY KEY, name TEXT, n INTEGER);
+CREATE TABLE tag(id INTEGER PRIMARY KEY, type TEXT, name TEXT, norm TEXT, n INTEGER);
+CREATE TABLE work_subject(work_id INTEGER, subject_id INTEGER, PRIMARY KEY(work_id,subject_id));
+CREATE TABLE work_tag(work_id INTEGER, tag_id INTEGER, PRIMARY KEY(work_id,tag_id));
 CREATE TABLE holding(
   work_id INTEGER, lib_id INTEGER, edition_id INTEGER NOT NULL, owned INTEGER,
   avail INTEGER, always INTEGER, PRIMARY KEY(work_id, lib_id));
@@ -47,6 +53,84 @@ try {
   reader = await import('../src/lib/server/db.js');
   const mine = (slugs, fn) => lib.requestStore.run({ mine: slugs }, fn);
 
+  check('facet initialization runs in the awaited init hook, never on an HTTP-serving timer', () => {
+    // Isolate the real hooks module's lifecycle from SQLite/search details. VM modules are built into Node 20+.
+    const child = spawnSync(process.execPath, ['--experimental-vm-modules', '--input-type=module', '-e', `
+      import assert from 'node:assert/strict';
+      import { readFileSync } from 'node:fs';
+      import { SourceTextModule, SyntheticModule, createContext } from 'node:vm';
+      let calls = 0, available = true;
+      const logs = [];
+      const context = createContext({ performance, console: { info: (m) => logs.push(m) },
+        setTimeout: () => { throw Error('unexpected background prewarm timer'); },
+        setInterval: () => { throw Error('unexpected background prewarm interval'); } });
+      const hooks = new SourceTextModule(readFileSync(process.argv[1], 'utf8'), { context });
+      await hooks.link((name) => {
+        if (name.endsWith('/search.js')) return new SyntheticModule(['warmFacets'], function () {
+          this.setExport('warmFacets', () => { calls++; return available; });
+        }, { context });
+        if (name.endsWith('/libraries.js')) return new SyntheticModule(['requestStore','parseCookie','COOKIE'], function () {
+          this.setExport('requestStore', { run: (_store, fn) => fn() });
+          this.setExport('parseCookie', () => []); this.setExport('COOKIE', 'shelf_libs');
+        }, { context });
+        throw Error('unexpected hooks import ' + name);
+      });
+      await hooks.evaluate();
+      assert.equal(calls, 0, 'module import must not schedule late work');
+      await hooks.namespace.init();
+      assert.equal(calls, 1, 'readiness must include prewarming');
+      assert.match(logs[0], /facet readiness: ready in [0-9]+ ms/);
+      available = false;
+      await hooks.namespace.init();
+      assert.match(logs[1], /facet readiness: unavailable in [0-9]+ ms/);
+      assert.equal(await hooks.namespace.handle({ event: { cookies: { get: () => '' } }, resolve: () => 'served' }), 'served');
+      assert.equal(calls, 2, 'ordinary requests must not restart prewarming');
+    `, fileURLToPath(new URL('../src/hooks.server.js', import.meta.url))], { encoding: 'utf8' });
+    assert.equal(child.status, 0, child.stderr || child.stdout);
+  });
+  const { getCSR, tally } = await import('../src/lib/server/csr.js');
+  check('exact facet columns are reused until meta.version changes', () => {
+    fixture = new Database(file);
+    fixture.exec(`UPDATE work SET lang='en', fmt_mask=1;
+      INSERT INTO subject(id,name,n) VALUES(1,'Fantasy',2),(2,'History',1);
+      INSERT INTO tag(id,type,name,norm,n) VALUES(1,'audience','General','general',5);
+      INSERT INTO work_subject VALUES(10,1),(20,1),(30,2);
+      INSERT INTO work_tag(work_id,tag_id) VALUES(10,1),(20,1);`);
+    const first = getCSR();
+    assert.equal(getCSR(), first);
+    assert.deepEqual([...tally(first.subj, [10,20,30], first.maxS)], [0,2,1]);
+    assert.deepEqual([...tally(first.tag, [10,20,30], first.maxT)], [0,2]);
+    assert.equal(first.langs[first.lang[20]], 'en');
+    assert.equal(first.fmt[20], 1);
+  });
+  check('facet counts and per-work columns rebuild exactly after a data version change', () => {
+    const old = getCSR();
+    fixture.transaction(() => {
+      fixture.exec(`DELETE FROM work_subject WHERE work_id=20;
+        INSERT INTO work_subject VALUES(20,2);
+        DELETE FROM work_tag WHERE work_id=20;
+        UPDATE work SET lang='fr', fmt_mask=2 WHERE id=20;
+        INSERT INTO work(id,edition_id,title,family_id,lang,fmt_mask) VALUES(40,40,'New Book',40,'fr',2);
+        INSERT INTO work_subject VALUES(40,2);
+        INSERT INTO work_tag(work_id,tag_id) VALUES(40,1);`);
+      fixture.prepare("UPDATE meta SET v=? WHERE k='version'").run('unit-fixture-2');
+    })();
+    const next = getCSR();
+    assert.notEqual(next, old);
+    assert.equal(next.v, 'unit-fixture-2');
+    assert.equal(next.maxBook, 40);
+    const ids = [10,20,30,40];
+    const subjects = tally(next.subj, ids, next.maxS), tags = tally(next.tag, ids, next.maxT);
+    for (const row of fixture.prepare('SELECT subject_id id,count(*) n FROM work_subject GROUP BY subject_id').all()) assert.equal(subjects[row.id], row.n);
+    for (const row of fixture.prepare('SELECT tag_id id,count(*) n FROM work_tag GROUP BY tag_id').all()) assert.equal(tags[row.id], row.n);
+    assert.deepEqual([...subjects], [0,1,3]);
+    assert.deepEqual([...tags], [0,2]);
+    assert.equal(next.langs[next.lang[20]], 'fr');
+    assert.equal(next.fmt[20], 2);
+    assert.equal(next.have[40], 1);
+    assert.equal(getCSR(), next);
+    fixture.close(); fixture = null;
+  });
   check('cookie accepts valid slugs and trims whitespace', () => {
     assert.deepEqual(lib.parseCookie(' kelso ,cedar-branch,independent'), ['kelso', 'cedar-branch', 'independent']);
   });

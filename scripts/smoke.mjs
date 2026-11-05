@@ -30,6 +30,15 @@ try {
   console.log('pages');
   for (const p of ['/', '/?q=dune', '/series', '/libraries', '/like', '/saved']) { const x = await get(p); ok(`GET ${p} → 200`, x.s === 200, `(${x.s})`); }
 
+  /* ---- the home page's "Try" chips come from this index and each finds books */
+  {
+    const home = (await get('/')).t;
+    const block = home.match(/data-testid="try-these"[\s\S]*?<\/div>/)?.[0] || '';
+    const chips = [...block.matchAll(/class="chip"[^>]*>([^<]+)</g)].map((m) => m[1].replace(/&amp;/g, '&').trim());
+    ok('home page offers "Try" suggestions', chips.length >= 3, JSON.stringify(chips));
+    for (const c of chips) { const x = await search({ q: c }); ok(`"Try" chip "${c}" finds books`, x?.total > 0, `total=${x?.total}`); }
+  }
+
   /* ---- search */
   console.log('search');
   let r = await search({ q: 'the name of the wind' });

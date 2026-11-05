@@ -19,7 +19,7 @@
   <h1 class="mt-1 text-3xl font-bold tracking-tight sm:text-4xl" data-testid="series-name">{r.series.name}</h1>
   <p class="mt-2 text-sm text-ink2" data-testid="count">
     <b class="text-ink tabular-nums">{nf.format(r.total)}</b> {r.total === 1 ? 'book' : 'books'} {scope}, in reading order
-    {#if r.authors.length}· by {#each r.authors as a, i (a.id)}{#if i}{', '}{/if}<a class="hover:text-stamp hover:underline" href="/author/{a.id}">{a.name}</a>{/each}{/if}
+    {#if r.authors.length}· by {#each r.authors as a, i (a.id)}{#if i}{', '}{/if}<a class="tap-link hover:text-stamp hover:underline" href="/author/{a.id}">{a.name}</a>{/each}{/if}
   </p>
   <div class="mt-3 flex flex-wrap items-center gap-2 text-sm">
     {#if r.langs.length > 1}

@@ -310,6 +310,13 @@ else {
         const small = await p.locator('.tap-link').evaluateAll((els) => els.filter((el) => { const r = el.getBoundingClientRect(); return r.width < 24 || r.height < 24; }).map((el) => el.textContent));
         ok(`012: isolated route links have 24px targets on ${path}`, small.length === 0, JSON.stringify(small));
       }
+      if (book.seriesId) {
+        await p.setViewportSize({ width: 1280, height: 800 });
+        await p.goto(BASE + '/series/' + book.seriesId); await p.waitForLoadState('networkidle');
+        const small = await p.locator('[data-testid="count"] a').evaluateAll((els) => els.filter((el) => { const r = el.getBoundingClientRect(); return r.width < 24 || r.height < 24; }).map((el) => el.textContent));
+        ok('012: desktop series author links have 24px targets', small.length === 0, JSON.stringify(small));
+        await p.setViewportSize({ width: 375, height: 812 });
+      }
       await p.goto(BASE + '/?q=dune'); await p.waitForLoadState('networkidle');
       const open = p.getByRole('button', { name: /^Filters/ });
       await open.focus(); await open.press('Enter');

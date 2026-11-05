@@ -9,10 +9,10 @@
   const years = (ys) => (ys.length > 3 ? `${ys.slice(0, 3).join(', ')} +${ys.length - 3} more` : ys.join(', '));
 </script>
 
-<svelte:head><title>Banned books — Shelf</title></svelte:head>
+<svelte:head><title>Banned Books — Shelf</title></svelte:head>
 
 <header class="mb-5">
-  <p class="text-xs font-semibold uppercase tracking-[.14em] text-stamp">Banned books</p>
+  <p class="text-xs font-semibold uppercase tracking-[.14em] text-stamp">Banned Books</p>
   <h1 class="mt-1 text-3xl font-bold tracking-tight sm:text-4xl">The most challenged books, free at your library</h1>
   <p class="mt-2 max-w-3xl text-sm text-ink2">
     Every year the American Library Association lists the books that faced the most attempts to remove them from libraries

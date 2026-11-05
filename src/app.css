@@ -72,3 +72,6 @@ input[type='checkbox'] { width: 1.5rem; height: 1.5rem; flex: none; }
 /* "How to search" examples on the home page */
 details[data-testid="search-help"] :is(code, .guide-ex) { white-space: nowrap; font-size: .8125rem; padding: .05rem .3rem; border-radius: .25rem; background: var(--rule); color: var(--ink); }
 details[data-testid="search-help"] .guide-ex { font-family: ui-monospace, monospace; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; min-height: 24px; }
+
+/* Off-screen book cards skip layout and paint until they are near the viewport (long result grids on phones) */
+.book-card { content-visibility: auto; contain-intrinsic-size: auto 340px; }

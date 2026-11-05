@@ -14,11 +14,11 @@
   }
 </script>
 
-<div class="group relative flex flex-col gap-2 rounded-lg p-2 transition hover:bg-card hover:shadow-[var(--shadow)] focus-within:bg-card" data-testid="book-card">
+<div class="group relative flex flex-col gap-2 rounded-lg p-2 transition hover:bg-card hover:shadow-[var(--shadow)] focus-within:bg-card book-card" data-testid="book-card">
   <div class="relative">
     <Cover {book} {eager} />
     <button type="button" onclick={toggle} aria-label={fav ? 'Remove from saved' : 'Save'} aria-pressed={fav}
-      class="absolute right-1.5 top-1.5 z-10 grid h-8 w-8 place-items-center rounded-full bg-black/45 text-white opacity-0 backdrop-blur transition group-hover:opacity-100 focus-visible:opacity-100 {fav ? '!opacity-100' : ''}">
+      class="absolute right-1.5 top-1.5 z-10 grid h-8 w-8 place-items-center rounded-full bg-black/55 text-white opacity-0 transition group-hover:opacity-100 focus-visible:opacity-100 {fav ? '!opacity-100' : ''}">
       <svg viewBox="0 0 24 24" class="h-4 w-4" fill={fav ? '#ff7a59' : 'none'} stroke="currentColor" stroke-width="2"><path d="M12 21s-7-4.6-9.3-9.1C1.2 8.7 3 5.5 6.2 5.5c2 0 3.3 1.1 3.8 2.1.5-1 1.8-2.1 3.8-2.1 3.2 0 5 3.2 3.5 6.4C19 16.400 12 21 12 21z"/></svg>
     </button>
   </div>

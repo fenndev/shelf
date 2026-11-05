@@ -107,7 +107,7 @@
         <li><strong class="text-ink">Narrow to one field</strong> with <code>author:</code>, <code>title:</code>, <code>series:</code>, <code>genre:</code> or <code>desc:</code>{#if fieldEx.length}, as in
           {#each fieldEx as e, i (e)}{@render ex(e)}{i < fieldEx.length - 1 ? ', ' : ''}{/each}{/if}; or pick a field in the menu beside the box.</li>
         <li>An <strong class="text-ink">ISBN</strong> (10 or 13 digits, from the back cover) finds that book.</li>
-        <li>{#if g.like}{@render ex(g.like)} lists similar books{:else}<code>books like</code> and a title lists similar books{/if}; so does <a class="underline underline-offset-2" href="/like">Find more like it</a>.</li>
+        <li>{#if g.like}{@render ex(g.like)} lists similar books{:else}<code>books like</code> and a title lists similar books{/if}; so does <a class="underline underline-offset-2" href="/like">Find More Like It</a>.</li>
         <li>Filters for genre, language, format and <strong class="text-ink">available now</strong> appear with the results.</li>
       </ul>
     </details>
